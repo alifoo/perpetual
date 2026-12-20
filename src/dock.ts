@@ -30,8 +30,6 @@ export type AnchorLocator = (phrase: string) => DOMRect | null;
 type Memory = { collapsed?: boolean; detached?: { x: number; y: number }; closed?: boolean };
 
 const GAP = 12;
-/** A line is drawn only when the window sits near its passage, or while the pointer is on the window. */
-const NEAR_PX = 90;
 const FIRST_TOP = 6;
 
 export function createDock(locate: AnchorLocator) {
@@ -154,7 +152,7 @@ export function createDock(locate: AnchorLocator) {
       d.el.style.top = `${top}px`;
       bottom = top + d.el.offsetHeight;
     }
-    col.style.minHeight = `${bottom + 40}px`;
+    col.style.height = `${bottom + 40}px`;
     for (const w of wins) {
       const m = mem(w.id);
       const el = els.get(w.id);
@@ -182,7 +180,8 @@ export function createDock(locate: AnchorLocator) {
       const y1 = a.top + a.height / 2 - rr.top;
       const x2 = b.left - rr.left;
       const y2 = b.top + 13 - rr.top;
-      if (x2 - x1 < 12 || (Math.abs(y2 - y1) > NEAR_PX && hovered !== w.id)) continue;
+      // The windows float over the text, so a line would strike through it: drawn only while pointing at the window.
+      if (hovered !== w.id || x2 - x1 < 12) continue;
       const mid = (x2 - x1) * 0.5;
       paths.push(`<circle cx="${x1}" cy="${y1}" r="2.5"/><path d="M${x1} ${y1} C ${x1 + mid} ${y1}, ${x2 - mid} ${y2}, ${x2} ${y2}"/>`);
     }
@@ -217,7 +216,6 @@ export function createDock(locate: AnchorLocator) {
       }
       els.set(w.id, el);
     }
-    row.classList.toggle("has-dock", [...els.values()].some((el) => el.parentElement === col));
     schedule();
   }
 

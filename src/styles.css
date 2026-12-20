@@ -601,8 +601,9 @@ select.dropdown {
 .is-resizing-sheet, .is-resizing-sheet * { cursor: ew-resize !important; user-select: none !important; }
 .paper .cm-host .cm-content { padding-bottom: 30vh; }
 
-.dock-col { position: relative; flex: 0 0 330px; margin-left: -14px; z-index: 3; }
-.paper-row:not(.has-dock) .dock-col { flex-basis: 0; margin: 0; }
+/* The windows float over the sheet's right side, so the sheet can take the whole desk. */
+.dock-col { position: absolute; top: 0; right: 14px; width: 316px; z-index: 3; pointer-events: none; }
+.dock-col > .dock-win { pointer-events: auto; }
 .dock-lines { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; overflow: visible; }
 .dock-lines path { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 4 3; opacity: 0.8; }
 .dock-lines circle { fill: var(--accent); }

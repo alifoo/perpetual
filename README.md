@@ -8,7 +8,7 @@ The look is "Aqua today": the material of Mac OS X 2001 (glossy pill buttons, bl
 
 ## The learning layer
 
-- **Windows docked to the sheet.** They sit on the right edge of the note, scroll with it and stop at the height of the passage that called them, which is underlined in the text. Drag a window by its title bar to drop it on the desk; double-click the title bar to dock it again.
+- **Windows docked to the sheet.** They float over the right side of the note, scroll with it and stop at the height of the passage that called them, which is underlined in the text (pointing at a window draws a line to it). Drag a window by its title bar to drop it on the desk; double-click the title bar to dock it again.
   - **Ecosystem map**: level, progress and the skill tree, from foundations at the bottom to what is ahead at the top. Click a concept to open its note, or to create it.
   - **Approaching**: the concepts you are closest to, with why ("you mentioned it in 3 notes, and you already know Consensus and Quorum").
   - **Link**: a passage that talks about another note without linking to it. "Link" turns it into `[[Note|passage]]`.

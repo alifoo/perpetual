@@ -1,4 +1,4 @@
-// The sheet's width. By default it fills the desk (less the docked windows). Dragging either edge
+// The sheet's width. By default it fills the desk, with the docked windows floating over it. Dragging either edge
 // narrows it, kept centered and remembered across notes and launches; double-clicking an edge, or
 // dragging it all the way out, makes it full again.
 
@@ -49,7 +49,7 @@ function apply(sheet: HTMLElement) {
   sheet.style.flexBasis = width === null ? "" : `${width}px`;
 }
 
-/** The widest the sheet can be: the row's width less the docked windows beside it. */
+/** The widest the sheet can be: the row's width less anything laid out beside it (the floating windows are not). */
 function room(row: HTMLElement, sheet: HTMLElement): number {
   const others = [...row.children].filter((c) => c !== sheet && c instanceof HTMLElement && getComputedStyle(c).position !== "absolute");
   const used = others.reduce((n, c) => {
