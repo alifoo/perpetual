@@ -1,3 +1,4 @@
+import "./storageMigration";
 import { makeBeltMovable } from "./belt";
 import { makeSheetResizable } from "./sheet";
 import type { EditorState } from "@codemirror/state";
@@ -127,7 +128,7 @@ async function navigate(nav: Nav, opts: { newTab?: boolean; push?: boolean } = {
   try {
     await loadNav(tab, nav);
   } catch (e) {
-    await message(String(e), { title: "folha", kind: "error" });
+    await message(String(e), { title: "Perpetual", kind: "error" });
     return;
   }
   if (newTab) tabs.splice(tabs.indexOf(active) + 1, 0, tab);
@@ -156,7 +157,7 @@ async function goHistory(dir: "back" | "fwd") {
   try {
     await loadNav(active, nav);
   } catch (e) {
-    await message(String(e), { title: "folha", kind: "error" });
+    await message(String(e), { title: "Perpetual", kind: "error" });
     return;
   }
   to.push(cur);
@@ -224,7 +225,7 @@ function renderTabs() {
   );
   bar.querySelector(".is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   const title = tabTitle(active);
-  getCurrentWindow().setTitle(vault.root ? `${title} - ${fileName(vault.root)} - folha` : `${title} - folha`);
+  getCurrentWindow().setTitle(vault.root ? `${title} - ${fileName(vault.root)} - Perpetual` : `${title} - Perpetual`);
 }
 
 // ---------- Tab content ----------
@@ -253,7 +254,7 @@ function inlineTitle(tab: Tab): HTMLElement {
     }
     void renamePath(path, name).catch(async (err) => {
       el.textContent = original;
-      await message(String(err), { title: "folha", kind: "error" });
+      await message(String(err), { title: "Perpetual", kind: "error" });
     });
   });
   return el;
@@ -385,7 +386,7 @@ function renderStatus() {
     if (learnStatus.error && !learnStatus.busy) {
       const err = learnStatus.error;
       s.title = err;
-      s.onclick = () => void message(err, { title: "folha", kind: "error" });
+      s.onclick = () => void message(err, { title: "Perpetual", kind: "error" });
     }
     bar.append(s);
   }
@@ -581,7 +582,7 @@ async function save(tab: Tab) {
     renderTabs();
     if (tab === active) learnActive(false);
   } catch (e) {
-    await message(String(e), { title: "folha", kind: "error" });
+    await message(String(e), { title: "Perpetual", kind: "error" });
   }
 }
 
@@ -704,18 +705,18 @@ async function askRename(path: string) {
     await renamePath(path, name);
     await tree.refresh();
   } catch (e) {
-    await message(String(e), { title: "folha", kind: "error" });
+    await message(String(e), { title: "Perpetual", kind: "error" });
   }
 }
 
 function recentVaults(): string[] {
-  return JSON.parse(localStorage.getItem("folha.recent") ?? "[]");
+  return JSON.parse(localStorage.getItem("perpetual.recent") ?? "[]");
 }
 
 async function setRoot(dir: string | null) {
   settings.root = dir;
   saveSettings();
-  if (dir) localStorage.setItem("folha.recent", JSON.stringify([dir, ...recentVaults().filter((r) => r !== dir)].slice(0, 6)));
+  if (dir) localStorage.setItem("perpetual.recent", JSON.stringify([dir, ...recentVaults().filter((r) => r !== dir)].slice(0, 6)));
   $("vault-name").textContent = dir ? fileName(dir) : "No vault";
   $("tree-empty").hidden = dir !== null;
   await Promise.all([tree.setRoot(dir), loadVault(dir), loadKnowledge(dir)]);
@@ -936,11 +937,11 @@ window.addEventListener("focus", () => {
 type SavedWorkspace = { tabs: Nav[]; active: number };
 function saveWorkspace() {
   const data: SavedWorkspace = { tabs: tabs.map((t) => t.nav), active: tabs.indexOf(active) };
-  localStorage.setItem("folha.workspace", JSON.stringify(data));
+  localStorage.setItem("perpetual.workspace", JSON.stringify(data));
 }
 
 async function restoreWorkspace() {
-  const data = JSON.parse(localStorage.getItem("folha.workspace") ?? "null") as SavedWorkspace | null;
+  const data = JSON.parse(localStorage.getItem("perpetual.workspace") ?? "null") as SavedWorkspace | null;
   if (!data?.tabs?.length) return;
   const restored: Tab[] = [];
   for (const nav of data.tabs) {

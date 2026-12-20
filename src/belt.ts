@@ -1,7 +1,7 @@
 // The floating action belt: dragged by its grip (or any spot that is not a button) anywhere over the
 // workspace, and kept there across launches. Double-clicking the grip puts it back at the bottom center.
 
-const KEY = "folha.belt";
+const KEY = "perpetual.belt";
 const MARGIN = 8;
 
 /** Where the belt sits, as fractions of the free room in the workspace (0 = left/top, 1 = right/bottom). */

@@ -1,8 +1,8 @@
-# folha
+# Perpetual
 
 A desktop note editor (macOS, Windows, Linux) that maps what you are learning. Built with Tauri 2. It opens an Obsidian folder (vault) and reads the same file types.
 
-Each note is a sheet of paper on a desk ruled like a notebook. The sheet fills the desk; drag either edge to narrow it (double-click an edge to fill it again). As you write, folha reads the note, finds the **ecosystem** it belongs to (the field of knowledge, such as "Distributed systems") and the concepts it covers, and grows a skill tree of that field: what you have mastered, what you are writing about now, what you are approaching, what you are forgetting, and the rest of the field still in the fog.
+Each note is a sheet of paper on a desk ruled like a notebook. The sheet fills the desk; drag either edge to narrow it (double-click an edge to fill it again). As you write, Perpetual reads the note, finds the **ecosystem** it belongs to (the field of knowledge, such as "Distributed systems") and the concepts it covers, and grows a skill tree of that field: what you have mastered, what you are writing about now, what you are approaching, what you are forgetting, and the rest of the field still in the fog.
 
 The look is "Aqua today": the material of Mac OS X 2001 (glossy pill buttons, blue gradient selection, blue-grey source list, inset fields, glass dots) in a clean layout, with Lucida Grande.
 
@@ -26,7 +26,7 @@ Settings, AI:
 - **Local model**: any OpenAI-compatible server, such as llama.cpp's `llama-server`, Ollama or LM Studio. For example `llama-server -m qwen3-4b-q4_k_m.gguf --port 8080`, then point Settings at `http://127.0.0.1:8080/v1`. Every call asks for JSON that matches a schema (`response_format: json_schema`).
 - **Off**.
 
-"Learn all" reads every note that changed since it was last read, one at a time, in the background. The index lives in the app's data folder (`~/Library/Application Support/dev.alifoo.folha/knowledge/` on macOS), never inside the vault.
+"Learn all" reads every note that changed since it was last read, one at a time, in the background. The index lives in the app's data folder (`~/Library/Application Support/app.tryperpetual.desktop/knowledge/` on macOS), never inside the vault.
 
 ## What it opens
 
@@ -60,7 +60,7 @@ There is also the note graph (⌘G) with Obsidian's options, full-text search (�
 | ⌃Tab | Next tab |
 | ⌘, | Settings |
 
-Drop files on the window, or open from the terminal: `folha notes.md`. Opening a file inside a vault (a folder with `.obsidian`) opens the whole vault.
+Drop files on the window, or open from the terminal: `perpetual notes.md`. Opening a file inside a vault (a folder with `.obsidian`) opens the whole vault.
 
 ## Run
 
@@ -88,7 +88,7 @@ Needs Rust and Node. On Linux, also the WebKitGTK dependencies ([list](https://t
 ## Known limits
 
 - The windows follow passages exactly in editing mode; in reading mode they look for the passage in the rendered text, which can miss when it carries markdown.
-- Renaming a note drops what folha learned from it until it reads the note again.
+- Renaming a note drops what Perpetual learned from it until it reads the note again.
 - Bases: no `summaries` row and no map views.
 - Canvas is read-only; ⌘E edits the JSON.
 - Renaming a file does not update the links that point to it.

@@ -161,15 +161,30 @@ fn vault_root(path: String) -> Option<String> {
     None
 }
 
-/// File given on the command line (`folha notes.md`), opened at launch.
+/// File given on the command line (`perpetual notes.md`), opened at launch.
 #[tauri::command]
 fn initial_file() -> Option<String> {
     std::env::args().skip(1).find(|a| !a.starts_with('-'))
 }
 
 /// Where the knowledge index of a vault lives: the app's data folder, never inside the vault.
+/// The app was called folha, with the identifier `dev.alifoo.folha`, before it became Perpetual.
+const OLD_IDENTIFIER: &str = "dev.alifoo.folha";
+
 fn knowledge_file(app: &tauri::AppHandle, root: &str) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("knowledge");
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let dir = data.join("knowledge");
+    if !dir.exists() {
+        // Carries over what the old app learned, so the ecosystems are not lost with the new name.
+        if let Some(old) = data.parent().map(|p| p.join(OLD_IDENTIFIER).join("knowledge")) {
+            if old.is_dir() {
+                fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+                for entry in fs::read_dir(&old).map_err(|e| e.to_string())?.flatten() {
+                    let _ = fs::copy(entry.path(), dir.join(entry.file_name()));
+                }
+            }
+        }
+    }
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let name: String = root.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     Ok(dir.join(format!("{name}.json")))

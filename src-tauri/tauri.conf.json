@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "folha",
+  "productName": "Perpetual",
   "version": "0.1.0",
-  "identifier": "dev.alifoo.folha",
+  "identifier": "app.tryperpetual.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "folha",
+        "title": "Perpetual",
         "width": 1280,
         "height": 860,
         "minWidth": 640,

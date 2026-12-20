@@ -48,7 +48,7 @@ const DEFAULTS: GraphSettings = {
   depth: 1,
 };
 
-const storeKey = (local: boolean) => (local ? "folha.graph.local" : "folha.graph");
+const storeKey = (local: boolean) => (local ? "perpetual.graph.local" : "perpetual.graph");
 const loadSettings = (local: boolean): GraphSettings => ({
   ...DEFAULTS,
   ...(local ? { linkDistance: 150 } : {}),

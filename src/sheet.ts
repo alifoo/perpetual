@@ -2,7 +2,7 @@
 // narrows it, kept centered and remembered across notes and launches; double-clicking an edge, or
 // dragging it all the way out, makes it full again.
 
-const KEY = "folha.sheetWidth";
+const KEY = "perpetual.sheetWidth";
 const MIN = 420;
 
 let width: number | null = load();

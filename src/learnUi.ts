@@ -200,7 +200,7 @@ function mapWindow(view: EcosystemView | null, rel: string | null, a: LearnActio
   if (!view) {
     const known = rel ? noteKnowledge(rel) : undefined;
     const busy = learnStatus.busy;
-    body.append(el("p", "dock-text", busy ? `${busy}...` : known ? "This note is not part of an ecosystem." : "Once a note has a few sentences, folha reads it after you save and maps what you are learning."));
+    body.append(el("p", "dock-text", busy ? `${busy}...` : known ? "This note is not part of an ecosystem." : "Once a note has a few sentences, Perpetual reads it after you save and maps what you are learning."));
     return { id: "map", title: "Ecosystem", body, onClose: a.hideMap, pinTop: true };
   }
   const head = el("div", "eco-head");
