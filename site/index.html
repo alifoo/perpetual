@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Perpetual: notes that map what you're learning</title>
+    <meta name="description" content="Write the way you always do. Perpetual reads each note, figures out which field you're studying, and keeps a map of it." />
+    <link rel="canonical" href="https://tryperpetual.app/" />
+    <meta property="og:title" content="Perpetual" />
+    <meta property="og:description" content="Notes that map what you're learning." />
+    <meta property="og:image" content="https://tryperpetual.app/app-light.png" />
+    <meta property="og:url" content="https://tryperpetual.app/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --desk: #f7f9fc;
+        --desk-line: #e3e9f2;
+        --ink: #14171c;
+        --muted: #5d6673;
+        --paper: #ffffff;
+        --line: #c9cfd8;
+        --accent: #2e7edb;
+        --pill-bg: linear-gradient(#eaf4ff, #c3dcfb);
+        --pill-line: #6b9bd8;
+        --pill-ink: #0b3a73;
+        --shadow: 0 30px 70px rgb(16 32 64 / 0.18), 0 2px 6px rgb(0 0 0 / 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --desk: #18191c;
+          --desk-line: #222429;
+          --ink: #eceef2;
+          --muted: #9aa2ae;
+          --paper: #202227;
+          --line: #34373d;
+          --accent: #4a95f0;
+          --pill-bg: linear-gradient(#2f4f78, #22406a);
+          --pill-line: #4f7fbf;
+          --pill-ink: #e4efff;
+          --shadow: 0 30px 70px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        font-family: "Lucida Grande", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: var(--ink);
+        background-color: var(--desk);
+        background-image: linear-gradient(var(--desk-line) 1px, transparent 1px), linear-gradient(90deg, var(--desk-line) 1px, transparent 1px);
+        background-size: 24px 24px;
+        line-height: 1.5;
+      }
+      .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+      header { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+      .brand { display: flex; align-items: center; gap: 10px; font-weight: bold; font-size: 17px; letter-spacing: -0.01em; color: inherit; text-decoration: none; }
+      .brand img { width: 28px; height: 28px; }
+
+      .hero { text-align: center; padding: 72px 0 48px; }
+      h1 { font-size: clamp(34px, 6vw, 60px); line-height: 1.05; letter-spacing: -0.035em; margin: 0 auto 20px; max-width: 17ch; }
+      .lede { font-size: clamp(16px, 2.2vw, 19px); color: var(--muted); max-width: 36em; margin: 0 auto 30px; }
+      .pill {
+        display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 5px 16px; text-align: left;
+        border: 1px solid var(--pill-line); border-radius: 16px; background: var(--pill-bg); color: var(--pill-ink);
+        font-size: 14px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 1px 2px rgb(0 0 0 / 0.12);
+      }
+      .pill::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 38% 30%, #e6f2ff, #5ea4f2 50%, #1f62c4); }
+
+      .shot { margin: 56px auto 0; max-width: 1120px; }
+      .window {
+        border-radius: 12px; overflow: hidden; border: 1px solid var(--line);
+        background: var(--paper); box-shadow: var(--shadow);
+      }
+      .window-bar { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: linear-gradient(#f4f4f4, #dedede); border-bottom: 1px solid #b9b9b9; }
+      .window-bar span { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 -1px 2px rgb(0 0 0 / 0.25), inset 0 1px 1px rgb(255 255 255 / 0.6); }
+      .window-bar span:nth-child(1) { background: radial-gradient(circle at 40% 30%, #ffd2cc, #ff5f57 60%, #c9322a); }
+      .window-bar span:nth-child(2) { background: radial-gradient(circle at 40% 30%, #fff1c4, #febc2e 60%, #c98d07); }
+      .window-bar span:nth-child(3) { background: radial-gradient(circle at 40% 30%, #d4f7cf, #28c840 60%, #16912a); }
+      @media (prefers-color-scheme: dark) { .window-bar { background: linear-gradient(#3a3c41, #2a2c30); border-bottom-color: #0c0d0e; } }
+      .window img { display: block; width: 100%; height: auto; }
+
+      .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; padding: 72px 0 96px; }
+      .feature { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 22px 22px 24px; box-shadow: 0 8px 24px rgb(16 32 64 / 0.06); }
+      .feature h2 { font-size: 17px; margin: 0 0 8px; letter-spacing: -0.01em; }
+      .feature p { margin: 0; color: var(--muted); font-size: 15px; }
+      .dot { display: block; width: 14px; height: 14px; border-radius: 50%; margin-bottom: 14px; }
+      .dot.blue { background: radial-gradient(circle at 38% 30%, #e6f2ff, #5ea4f2 50%, #1f62c4); }
+      .dot.orange { background: radial-gradient(circle at 38% 30%, #fff0dc, #ffa23a 50%, #e06a00); }
+      .dot.fog { border: 1.5px dashed var(--accent); }
+
+      footer { border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--muted); font-size: 13px; }
+
+      @media (max-width: 760px) {
+        .hero { padding: 40px 0 24px; }
+        .shot { margin-top: 36px; }
+        .features { grid-template-columns: 1fr; padding: 48px 0 64px; }
+        .pill { font-size: 13px; }
+        .window-bar { height: 18px; gap: 5px; padding: 0 8px; }
+        .window-bar span { width: 8px; height: 8px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="/"><img src="/mark.svg" alt="" />Perpetual</a>
+      </header>
+
+      <main>
+        <section class="hero">
+          <h1>Notes that map what you're learning.</h1>
+          <p class="lede">Write the way you always do. Perpetual reads each note, figures out which field you're studying, and keeps a map of it: what you know, what you're close to, and what you're starting to forget.</p>
+          <span class="pill">Coming soon for macOS, Windows and Linux</span>
+
+          <div class="shot">
+            <div class="window">
+              <div class="window-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+              <picture>
+                <source srcset="/app-dark.png" media="(prefers-color-scheme: dark)" />
+                <img src="/app-light.png" width="2880" height="1800" alt="Perpetual with a note on Raft open. Floating windows show the map of the distributed systems field, a concept the writer is close to, and a suggested link." />
+              </picture>
+            </div>
+          </div>
+        </section>
+
+        <section class="features">
+          <article class="feature">
+            <span class="dot orange"></span>
+            <h2>A map of each field</h2>
+            <p>Every field you study becomes an ecosystem, a skill tree of its concepts. The concepts your notes explain light up, and the ones you haven't reached stay in the fog.</p>
+          </article>
+          <article class="feature">
+            <span class="dot blue"></span>
+            <h2>Notes on your notes</h2>
+            <p>Small windows sit on the page, level with the passage they're about: a link you didn't make, a claim that's wrong, a question to test yourself.</p>
+          </article>
+          <article class="feature">
+            <span class="dot fog"></span>
+            <h2>Plain files</h2>
+            <p>Your notes are Markdown files on your disk, and an Obsidian vault opens as it is. The AI runs through Claude Code or a model on your own machine.</p>
+          </article>
+        </section>
+      </main>
+
+      <footer>© 2026 Perpetual</footer>
+    </div>
+  </body>
+</html>
