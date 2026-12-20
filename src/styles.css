@@ -1,0 +1,82 @@
+:root {
+  --bg: #fbfbfa;
+  --fg: #1f1f1d;
+  --muted: #8a8a85;
+  --line: #e6e6e2;
+  --code-bg: #f1f1ee;
+  --link: #2f6fd6;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b1a;
+    --fg: #e4e4e0;
+    --muted: #7d7d78;
+    --line: #333331;
+    --code-bg: #262625;
+    --link: #79a7f0;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#page {
+  max-width: 700px;
+  margin: 0 auto;
+  padding: 56px 32px 120px;
+  min-height: 100vh;
+}
+
+#empty {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  user-select: none;
+}
+
+#editor {
+  display: block;
+  width: 100%;
+  min-height: calc(100vh - 176px);
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: 15px/1.7 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  field-sizing: content;
+}
+
+[hidden] { display: none !important; }
+
+/* Documento renderizado */
+#view > :first-child { margin-top: 0; }
+#view h1, #view h2, #view h3, #view h4 { line-height: 1.25; margin: 1.8em 0 0.6em; font-weight: 650; }
+#view h1 { font-size: 2em; }
+#view h2 { font-size: 1.45em; }
+#view h3 { font-size: 1.2em; }
+#view p, #view ul, #view ol, #view blockquote, #view pre, #view table { margin: 0 0 1em; }
+#view a { color: var(--link); text-decoration: none; }
+#view a:hover { text-decoration: underline; }
+#view img { max-width: 100%; }
+#view hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
+#view blockquote { margin-left: 0; padding-left: 1em; border-left: 3px solid var(--line); color: var(--muted); }
+#view code { font: 0.88em ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--code-bg); padding: 0.15em 0.35em; border-radius: 4px; }
+#view pre { background: var(--code-bg); padding: 14px 16px; border-radius: 6px; overflow-x: auto; }
+#view pre code { background: none; padding: 0; }
+#view table { border-collapse: collapse; }
+#view th, #view td { border: 1px solid var(--line); padding: 6px 10px; }
+#view li > input[type="checkbox"] { margin-right: 0.4em; }
