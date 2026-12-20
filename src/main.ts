@@ -60,7 +60,13 @@ const makeTab = (): Tab => ({
 let tabs: Tab[] = [makeTab()];
 let active: Tab = tabs[0] as Tab;
 let viewAbort: AbortController | null = null;
+/**
+ * A aba cujo estado está carregado no editor agora. Só dela se copia o estado do editor:
+ * logo ao abrir o app o editor está vazio, e copiar dele para outra aba gravaria o arquivo vazio.
+ */
+let editorOwner: Tab | null = null;
 let saveTimer = 0;
+let pendingSave: Tab | null = null;
 
 const content = $("content");
 const editorHost = document.createElement("div");
@@ -79,6 +85,7 @@ function tabTitle(t: Tab): string {
 }
 
 async function loadNav(tab: Tab, nav: Nav) {
+  if (tab === editorOwner) editorOwner = null;
   const kind = nav.path ? kindOf(nav.path) : null;
   let text = "";
   if (nav.path && isText(kind)) text = await invoke<string>("read_file", { path: nav.path });
@@ -141,8 +148,13 @@ async function goHistory(dir: "back" | "fwd") {
   activate(active, true);
 }
 
+/** Copia o estado do editor para a aba, só se for ela que está no editor. */
+function pullFromEditor(tab: Tab) {
+  if (tab === editorOwner && tab.state) tab.state = editor.state;
+}
+
 function stash() {
-  if (active.state && isText(active.kind) && active.mode === "edit") active.state = editor.state;
+  pullFromEditor(active);
   active.scroll = content.scrollTop;
 }
 
@@ -262,7 +274,10 @@ function renderView(fresh = false) {
     sizer.append(editorHost);
     view.append(sizer);
     content.append(view);
-    if (tab.state) editor.setState(tab.state);
+    if (tab.state) {
+      editor.setState(tab.state);
+      editorOwner = tab;
+    }
     if (fresh) requestAnimationFrame(() => editor.focus());
   } else if (tab.kind === "markdown") {
     const view = document.createElement("div");
@@ -416,17 +431,23 @@ function renderRight() {
 // ---------- Salvar (automático, como no Obsidian) ----------
 
 function onEdit() {
-  if (active.state) active.state = editor.state;
+  const tab = editorOwner;
+  if (!tab) return;
+  pullFromEditor(tab);
   clearTimeout(saveTimer);
-  const tab = active;
-  saveTimer = window.setTimeout(() => void save(tab), 700);
+  if (pendingSave && pendingSave !== tab) void save(pendingSave);
+  pendingSave = tab;
+  saveTimer = window.setTimeout(() => {
+    pendingSave = null;
+    void save(tab);
+  }, 700);
   renderTabs();
   renderStatus();
 }
 
 async function save(tab: Tab) {
   if (!tab.nav.path || !tab.state || !isText(tab.kind)) return;
-  if (tab === active && tab.mode === "edit") tab.state = editor.state;
+  pullFromEditor(tab);
   const text = tab.state.doc.toString();
   if (text === tab.saved) return;
   try {
@@ -442,6 +463,9 @@ async function save(tab: Tab) {
 
 async function flushSave(tab: Tab) {
   clearTimeout(saveTimer);
+  const pending = pendingSave;
+  pendingSave = null;
+  if (pending && pending !== tab) await save(pending);
   await save(tab);
 }
 
@@ -816,5 +840,8 @@ showPane("files");
 await setRoot(settings.root);
 await restoreWorkspace();
 const initial = await invoke<string | null>("initial_file");
-if (initial) await openPath(initial, !!active.nav.path);
+// O arquivo da linha de comando reaproveita a aba se ele já estava aberto, em vez de duplicar.
+const reopened = initial ? tabs.find((t) => t.nav.path === initial) : undefined;
+if (reopened) activate(reopened, true);
+else if (initial) await openPath(initial, !!active.nav.path);
 else activate(active, true);
