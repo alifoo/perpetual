@@ -2,7 +2,7 @@
 
 Editor de notas para desktop (macOS, Windows, Linux), feito com Tauri 2. Abre uma pasta do Obsidian (cofre) e lê os mesmos tipos de arquivo que ele.
 
-A interface segue o layout do Obsidian (faixa de ícones, explorador, abas, painel direito, busca rápida, configurações) com a identidade "Serif & Mono" do Paradigma: preto e branco, Instrument Serif nos títulos, Geist Mono no resto, cantos retos e sombra pontilhada.
+A interface segue o layout do Obsidian (faixa de ícones, explorador, abas, painel direito, busca rápida, configurações) com a identidade "Aqua de hoje": o material do Mac OS X de 2001 (botões em pílula com brilho, seleção em azul degradê, lista lateral azul-acinzentada, campos afundados, bolinhas de vidro no grafo) numa composição limpa, com Lucida Grande e grade de pontos atrás do grafo, do canvas e do PDF.
 
 ## O que abre
 
@@ -54,7 +54,7 @@ Precisa de Rust e Node. No Linux, também das dependências do WebKitGTK ([lista
 - `src/main.ts`: abas, histórico, salvamento automático, painéis e atalhos. `src/tree.ts`: explorador. `src/switcher.ts`: busca rápida. `src/search.ts`: busca no texto. `src/settings.ts`: configurações.
 - `src/markdown.ts`: leitura com `marked`, HTML limpo com `DOMPurify` (um `.md` pode trazer `<script>`).
 - `src/views/`: `canvas.ts`, `base.ts` e `baseExpr.ts` (as fórmulas das bases, interpretadas sem `eval`), `graph.ts` (d3-force), `media.ts`, `pdf.ts`.
-- `src/styles.css`: tokens da identidade Serif & Mono (claro e escuro); as variáveis com nome do Obsidian apontam para eles. Fontes embutidas pelo Fontsource.
+- `src/styles.css`: tokens e materiais da identidade Aqua de hoje (claro e escuro); as variáveis com nome do Obsidian apontam para eles. Usa a Lucida Grande do macOS (Inter ou a fonte do sistema nos outros).
 
 ## Limites conhecidos
 

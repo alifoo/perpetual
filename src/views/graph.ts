@@ -169,6 +169,8 @@ export function renderGraph(
   const color = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   const C = {
     node: color("--graph-node", "#888"),
+    nodeLight: color("--graph-node-light", "#fff"),
+    nodeDark: color("--graph-node-dark", "#444"),
     focus: color("--graph-node-focused", "#000"),
     faint: color("--graph-node-unresolved", "#bbb"),
     line: color("--graph-line", "#ccc"),
@@ -300,17 +302,29 @@ export function renderGraph(
       }
     }
 
-    // Pontos: a forma diz o tipo (nota cheia, tag vazada, anexo quadrado, link sem arquivo apagado).
+    // Pontos: a forma diz o tipo (nota cheia, tag vazada, anexo quadrado, link sem arquivo cinza).
+    // Notas e anexos são de vidro: brilho em cima à esquerda, cor no meio, borda mais escura.
+    // Acima de 1500 pontos o vidro sai, para o desenho não pesar.
+    const glassy = model.nodes.length <= 1500;
     for (const n of model.nodes) {
       const x = n.x ?? 0;
       const y = n.y ?? 0;
       ctx.globalAlpha = lit(n) ? 1 : 0.18;
       const focus = n === hover || n === model.center;
-      ctx.fillStyle = focus ? C.focus : n.kind === "unresolved" ? C.faint : C.node;
-      ctx.strokeStyle = ctx.fillStyle;
+      const base = focus ? C.focus : n.kind === "unresolved" ? C.faint : C.node;
+      ctx.strokeStyle = base;
+      if (glassy && n.kind !== "tag") {
+        const g = ctx.createRadialGradient(x - n.r * 0.35, y - n.r * 0.45, n.r * 0.05, x, y, n.r * 1.05);
+        g.addColorStop(0, n.kind === "unresolved" || focus ? "#ffffff" : C.nodeLight);
+        g.addColorStop(0.5, base);
+        g.addColorStop(1, n.kind === "unresolved" ? "#8d8d8d" : focus ? "#c25e00" : C.nodeDark);
+        ctx.fillStyle = g;
+      } else {
+        ctx.fillStyle = base;
+      }
       ctx.beginPath();
       if (n.kind === "attachment") {
-        ctx.rect(x - n.r, y - n.r, n.r * 2, n.r * 2);
+        ctx.roundRect(x - n.r, y - n.r, n.r * 2, n.r * 2, n.r * 0.35);
         ctx.fill();
       } else if (n.kind === "tag") {
         ctx.lineWidth = Math.max(1.2 / k, n.r * 0.35);

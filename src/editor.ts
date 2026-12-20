@@ -9,11 +9,11 @@ import { tags as t } from "@lezer/highlight";
 
 export type Lang = "markdown" | "json" | "yaml";
 
-/** Modo de origem: títulos em serif, marcas do markdown apagadas. */
+/** Modo de origem: títulos em negrito, marcas do markdown apagadas. */
 const mdHighlight = HighlightStyle.define([
-  { tag: t.heading1, fontFamily: "var(--serif)", fontSize: "2.2em", fontWeight: "400" },
-  { tag: t.heading2, fontFamily: "var(--serif)", fontSize: "1.8em", fontWeight: "400" },
-  { tag: t.heading3, fontFamily: "var(--serif)", fontSize: "1.45em", fontWeight: "400" },
+  { tag: t.heading1, fontSize: "1.9em", fontWeight: "bold" },
+  { tag: t.heading2, fontSize: "1.45em", fontWeight: "bold" },
+  { tag: t.heading3, fontSize: "1.2em", fontWeight: "bold" },
   { tag: [t.heading4, t.heading5, t.heading6], fontWeight: "600" },
   { tag: t.strong, fontWeight: "700" },
   { tag: t.emphasis, fontStyle: "italic" },
