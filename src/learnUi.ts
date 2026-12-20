@@ -146,8 +146,11 @@ export function mapSvg(view: EcosystemView, onConcept: (c: ConceptView, newTab: 
   const svgNs = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(svgNs, "svg");
   svg.setAttribute("viewBox", `0 0 ${MAP_W} ${h}`);
-  svg.setAttribute("width", String(MAP_W));
-  svg.setAttribute("height", String(h));
+  // Scales with its window, which the person can make wider.
+  svg.style.width = "100%";
+  svg.style.maxWidth = `${Math.round(MAP_W * 1.25)}px`;
+  svg.style.height = "auto";
+  svg.style.margin = "0 auto";
   svg.classList.add("eco-map");
   let edges = "";
   for (const c of shown) {

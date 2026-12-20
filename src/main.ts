@@ -28,7 +28,7 @@ import {
   reviewing,
 } from "./knowledge";
 import { type LearnActions, marksFor, noteWindows, renderEcosystemPane } from "./learnUi";
-import { applyAppearance, openSettings, type Section, saveSettings, settings } from "./settings";
+import { applyAppearance, openSettings, type Section, type Settings, saveSettings, settings } from "./settings";
 import { openSwitcher } from "./switcher";
 import { createTree } from "./tree";
 import { promptText, showMenu } from "./ui";
@@ -405,7 +405,7 @@ function renderStatus() {
 
 // ---------- Learning: windows on the sheet, the belt, the pill, the sidebar pane ----------
 
-const dock = createDock(locate);
+const dock = createDock(locate, () => settings.layout);
 let stateCache = new Map<string, string>();
 
 /** Where a passage of the open note is on screen, in the editor or in the reading view. */
@@ -484,6 +484,12 @@ const learnActions: LearnActions = {
 const settingsActions = { testAi, learnVault };
 const showSettings = (start?: Section) => openSettings(refreshAll, settingsActions, start);
 
+function toggleLayout(next: Settings["layout"] = settings.layout === "free" ? "stack" : "free") {
+  settings.layout = next;
+  saveSettings();
+  renderView();
+}
+
 function toggleMap(on = !settings.showMap) {
   settings.showMap = on;
   saveSettings();
@@ -507,6 +513,9 @@ function renderLearn() {
   }
   if (!$("pane-ecosystem").hidden) renderEcosystemPane($("pane-ecosystem"), rel, learnActions);
   $("belt-map").classList.toggle("is-active", settings.showMap);
+  const layoutButton = $("belt-layout");
+  layoutButton.classList.toggle("is-active", settings.layout === "stack");
+  layoutButton.title = settings.layout === "stack" ? "Auto stack: on (⌘⇧L)" : "Auto stack: off (⌘⇧L)";
   const review = $("belt-review") as HTMLButtonElement;
   review.disabled = tab.kind !== "markdown" || !tab.nav.path;
   review.classList.toggle("is-busy", !!rel && reviewing(rel));
@@ -796,6 +805,7 @@ makeBeltMovable(document.querySelector<HTMLElement>(".belt")!, document.querySel
 onClick("belt-new", () => void newNote());
 onClick("belt-open", switcher);
 onClick("belt-map", () => toggleMap());
+onClick("belt-layout", () => toggleLayout());
 onClick("belt-graph", () => void navigate({ path: null, special: "graph" }));
 onClick("belt-review", reviewNote);
 onClick("eco-pill", () => showPane("ecosystem"));
@@ -891,6 +901,7 @@ window.addEventListener(
     else if (key === "e") run(toggleMode);
     else if (key === "g") run(() => navigate({ path: null, special: "graph" }));
     else if (key === "m" && e.shiftKey) run(() => toggleMap());
+    else if (key === "l" && e.shiftKey) run(() => toggleLayout());
     else if (key === "r" && e.shiftKey) run(reviewNote);
     else if (key === ",") run(() => showSettings());
   },

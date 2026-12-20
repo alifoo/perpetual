@@ -1,11 +1,21 @@
 import { icon } from "./icons";
 
 /**
- * Windows docked to the right edge of the sheet. Each one scrolls with the text and stops at
- * the height of the passage that called it, with a dashed line back to it. Windows never
- * overlap: one that would land on another is pushed down. Dragging a window by its title bar
- * drops it on the desk, where it stays; a double click on the title bar docks it again.
+ * The windows that go with a note, laid out like a small window manager in one of two modes.
+ *
+ * Free: the windows float over the right side of the sheet. Each one scrolls with the text and
+ * stops at the height of the passage that called it; one that would land on another is pushed
+ * down. Its corner resizes it.
+ *
+ * Auto stack: the sheet takes the left and the windows stack in a column on the right, which
+ * stays on screen while the note scrolls. The divider between them sets the column's width, and
+ * a window's lower edge sets its height.
+ *
+ * In both, dragging a window by its title bar drops it on the desk, floating; a double click on
+ * the title bar puts it back.
  */
+
+export type LayoutMode = "free" | "stack";
 
 export type DockWindow = {
   id: string;
@@ -27,12 +37,24 @@ export type DockWindow = {
 /** Where a passage is on screen, or null when it is not in the note. */
 export type AnchorLocator = (phrase: string) => DOMRect | null;
 
-type Memory = { collapsed?: boolean; detached?: { x: number; y: number }; closed?: boolean };
+type Memory = {
+  collapsed?: boolean;
+  detached?: { x: number; y: number };
+  closed?: boolean;
+  size?: { w?: number; h?: number };
+};
 
 const GAP = 12;
 const FIRST_TOP = 6;
+const STACK_KEY = "perpetual.stackWidth";
+const STACK_MIN = 260;
+const WIN_MIN_W = 240;
+const WIN_MAX_W = 640;
+const WIN_MIN_H = 90;
 
-export function createDock(locate: AnchorLocator) {
+export function createDock(locate: AnchorLocator, getMode: () => LayoutMode) {
+  let mode: LayoutMode = getMode();
+  let stackWidth = Number(localStorage.getItem(STACK_KEY)) || 340;
   const memory = new Map<string, Memory>();
   let row: HTMLElement | null = null;
   let paper: HTMLElement | null = null;
@@ -67,6 +89,10 @@ export function createDock(locate: AnchorLocator) {
     if (w.body) {
       w.body.classList.add("dock-body");
       el.append(w.body);
+      const grip = document.createElement("div");
+      grip.className = "dock-resize";
+      grip.onpointerdown = (e) => startResize(e, el, w.id);
+      el.append(grip);
     }
     el.onmouseenter = () => {
       hovered = w.id;
@@ -77,6 +103,7 @@ export function createDock(locate: AnchorLocator) {
       drawLines();
     };
     const m = mem(w.id);
+    applySize(el, m);
     const collapsed = m.collapsed ?? !!w.collapsed;
     el.classList.toggle("is-collapsed", collapsed || !w.body);
     (bar.querySelector(".dock-collapse") as HTMLElement).onclick = (e) => {
@@ -133,9 +160,98 @@ export function createDock(locate: AnchorLocator) {
     return el;
   }
 
+  function applySize(el: HTMLElement, m: Memory) {
+    const floating = mode === "free" || !!m.detached;
+    el.style.width = floating && m.size?.w ? `${m.size.w}px` : "";
+    el.style.height = m.size?.h ? `${m.size.h}px` : "";
+    el.classList.toggle("is-sized", !!m.size?.h);
+  }
+
+  /**
+   * The resize corner: width and height while floating, height in the stack. A window docked in
+   * free mode hangs from the right edge, so its corner is the lower left one and grows leftward.
+   */
+  function startResize(e: PointerEvent, el: HTMLElement, id: string) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const m = mem(id);
+    const start = el.getBoundingClientRect();
+    const floating = mode === "free" || !!m.detached;
+    const towardLeft = mode === "free" && !m.detached;
+    document.body.classList.add(floating ? (towardLeft ? "is-resizing-win-l" : "is-resizing-win") : "is-resizing-win-v");
+    const move = (ev: PointerEvent) => {
+      const dx = (ev.clientX - e.clientX) * (towardLeft ? -1 : 1);
+      m.size = {
+        w: floating ? Math.round(Math.min(WIN_MAX_W, Math.max(WIN_MIN_W, start.width + dx))) : m.size?.w,
+        h: Math.round(Math.max(WIN_MIN_H, start.height + ev.clientY - e.clientY)),
+      };
+      applySize(el, m);
+      schedule();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("is-resizing-win", "is-resizing-win-l", "is-resizing-win-v");
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  /** The divider between the sheet and the stacked column. */
+  function makeDivider(): HTMLElement {
+    const d = document.createElement("div");
+    d.className = "stack-divider";
+    d.title = "Drag to resize. Double-click to reset.";
+    d.ondblclick = () => {
+      stackWidth = 340;
+      localStorage.removeItem(STACK_KEY);
+      row?.style.setProperty("--stack-w", `${stackWidth}px`);
+      schedule();
+    };
+    d.onpointerdown = (e) => {
+      if (e.button !== 0 || !row) return;
+      e.preventDefault();
+      document.body.classList.add("is-resizing-stack");
+      const move = (ev: PointerEvent) => {
+        if (!row) return;
+        const box = row.getBoundingClientRect();
+        stackWidth = Math.round(Math.min(box.width * 0.6, Math.max(STACK_MIN, box.right - ev.clientX - 6)));
+        row.style.setProperty("--stack-w", `${stackWidth}px`);
+        schedule();
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        document.body.classList.remove("is-resizing-stack");
+        localStorage.setItem(STACK_KEY, String(stackWidth));
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    };
+    return d;
+  }
+
   function layout() {
     frame = 0;
     if (!row || !paper || !col) return;
+    if (mode === "stack") {
+      // The column stays on screen while the note scrolls, so it is as tall as the visible desk.
+      const scroller = row.closest<HTMLElement>(".view-content");
+      if (scroller) col.style.maxHeight = `${scroller.clientHeight - 24}px`;
+      for (const w of wins) {
+        const el = els.get(w.id);
+        if (!el) continue;
+        const m = mem(w.id);
+        if (m.detached) {
+          el.style.left = `${m.detached.x}px`;
+          el.style.top = `${m.detached.y}px`;
+        } else el.style.top = el.style.left = "";
+      }
+      drawLines();
+      return;
+    }
+    col.style.maxHeight = "";
     const paperTop = paper.getBoundingClientRect().top;
     const docked = wins
       .map((w) => ({ w, el: els.get(w.id) }))
@@ -225,14 +341,18 @@ export function createDock(locate: AnchorLocator) {
       observer?.disconnect();
       row = r;
       paper = p;
+      mode = getMode();
       if (key !== noteKey) {
         for (const [id, m] of memory) if (m.closed || m.detached) memory.delete(id);
         noteKey = key;
       }
       col = document.createElement("div");
-      col.className = "dock-col";
+      col.className = `dock-col${mode === "stack" ? " is-stack" : ""}`;
       lines = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       lines.classList.add("dock-lines");
+      row.classList.toggle("is-stack", mode === "stack");
+      row.style.setProperty("--stack-w", `${stackWidth}px`);
+      if (mode === "stack") row.append(makeDivider());
       row.append(col, lines);
       els.clear();
       observer = new ResizeObserver(schedule);

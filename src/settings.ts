@@ -28,6 +28,8 @@ export type Settings = {
   root: string | null;
   /** The ecosystem map window next to the note (the belt turns it on and off). */
   showMap: boolean;
+  /** How the note's windows are laid out: floating over the sheet, or stacked in a column beside it. */
+  layout: "free" | "stack";
   ai: AiSettings;
 };
 
@@ -49,6 +51,7 @@ const DEFAULTS: Settings = {
   leftWidth: 280,
   root: null,
   showMap: true,
+  layout: "free",
   ai: AI_DEFAULTS,
 };
 
@@ -212,6 +215,18 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
             ],
             settings.defaultMode,
             (v) => (settings.defaultMode = v as Settings["defaultMode"]),
+          ),
+        ),
+        item(
+          "Window layout",
+          "Free: the windows float over the note. Auto stack: they stack in a column beside it (⌘⇧L).",
+          dropdown(
+            [
+              ["free", "Free"],
+              ["stack", "Auto stack"],
+            ],
+            settings.layout,
+            (v) => (settings.layout = v as Settings["layout"]),
           ),
         ),
       );
