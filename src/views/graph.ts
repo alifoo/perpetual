@@ -5,127 +5,249 @@ import {
   forceSimulation,
   forceX,
   forceY,
+  type Simulation,
   type SimulationLinkDatum,
   type SimulationNodeDatum,
 } from "d3-force";
-import { vault, type VaultFile } from "../vault";
+import { icon } from "../icons";
+import { kindOf } from "../kinds";
+import { resolveLink, vault, type VaultFile } from "../vault";
 
-type GNode = SimulationNodeDatum & { id: string; file: VaultFile; degree: number; r: number };
-type GLink = SimulationLinkDatum<GNode>;
+/** As mesmas opções do grafo do Obsidian, com os mesmos intervalos. */
+type GraphSettings = {
+  search: string;
+  tags: boolean;
+  attachments: boolean;
+  existingOnly: boolean;
+  orphans: boolean;
+  arrows: boolean;
+  textFade: number;
+  nodeSize: number;
+  linkThickness: number;
+  centerForce: number;
+  repelForce: number;
+  linkForce: number;
+  linkDistance: number;
+  depth: number;
+};
+
+const DEFAULTS: GraphSettings = {
+  search: "",
+  tags: false,
+  attachments: false,
+  existingOnly: true,
+  orphans: true,
+  arrows: false,
+  textFade: 0,
+  nodeSize: 1,
+  linkThickness: 1,
+  centerForce: 0.5,
+  repelForce: 10,
+  linkForce: 1,
+  linkDistance: 250,
+  depth: 1,
+};
+
+const storeKey = (local: boolean) => (local ? "folha.graph.local" : "folha.graph");
+const loadSettings = (local: boolean): GraphSettings => ({
+  ...DEFAULTS,
+  ...(local ? { linkDistance: 150 } : {}),
+  ...JSON.parse(localStorage.getItem(storeKey(local)) ?? "{}"),
+});
+
+type NodeKind = "note" | "attachment" | "tag" | "unresolved";
+type GNode = SimulationNodeDatum & { id: string; label: string; kind: NodeKind; file: VaultFile | null; degree: number; r: number };
+type GLink = SimulationLinkDatum<GNode> & { source: GNode; target: GNode };
 
 /** Posições guardadas entre aberturas, para o grafo não recomeçar do zero. */
 const positions = new Map<string, { x: number; y: number }>();
-const camera = { x: 0, y: 0, k: 1, set: false, root: null as string | null };
+const globalCamera = { x: 0, y: 0, k: 1, set: false, root: null as string | null };
 
-export function renderGraph(container: HTMLElement, open: (path: string, newTab: boolean) => void, signal: AbortSignal) {
+function buildModel(s: GraphSettings, center: string | null) {
+  const q = s.search.trim().toLowerCase();
+  const matches = (f: VaultFile) => !q || f.rel.toLowerCase().includes(q);
+  const nodes = new Map<string, GNode>();
+  const add = (id: string, kind: NodeKind, label: string, file: VaultFile | null) => {
+    let n = nodes.get(id);
+    if (!n) {
+      const p = positions.get(id);
+      n = { id, kind, label, file, degree: 0, r: 0, x: p?.x, y: p?.y };
+      nodes.set(id, n);
+    }
+    return n;
+  };
+  const edges = new Map<string, GLink>();
+  const link = (a: GNode, b: GNode) => {
+    if (a === b) return;
+    const key = `${a.id}\u0000${b.id}`;
+    if (!edges.has(key) && !edges.has(`${b.id}\u0000${a.id}`)) edges.set(key, { source: a, target: b });
+  };
+
+  const notes = vault.files.filter((f) => f.ext === "md" && (matches(f) || f.rel === center));
+  for (const f of notes) add(f.rel, "note", f.basename, f);
+  if (s.attachments)
+    for (const f of vault.files) if (f.ext !== "md" && kindOf(f.path) && matches(f)) add(f.rel, "attachment", f.name, f);
+
+  for (const f of notes) {
+    const from = nodes.get(f.rel);
+    if (!from) continue;
+    for (const rel of f.links) {
+      const to = nodes.get(rel);
+      if (to) link(from, to);
+    }
+    if (!s.existingOnly)
+      for (const raw of f.rawLinks) {
+        if (resolveLink(raw, f.rel)) continue;
+        link(from, add(`?${raw.toLowerCase()}`, "unresolved", raw, null));
+      }
+    if (s.tags) for (const t of f.tags) link(from, add(`#${t}`, "tag", `#${t}`, null));
+  }
+
+  let list = [...nodes.values()];
+  let links = [...edges.values()];
+
+  if (center) {
+    // Grafo local: só o que está a até `depth` passos da nota aberta.
+    const adj = new Map<GNode, GNode[]>();
+    for (const l of links) {
+      adj.set(l.source, [...(adj.get(l.source) ?? []), l.target]);
+      adj.set(l.target, [...(adj.get(l.target) ?? []), l.source]);
+    }
+    const start = nodes.get(center);
+    const keep = new Set<GNode>(start ? [start] : []);
+    let frontier = start ? [start] : [];
+    for (let d = 0; d < s.depth; d++) {
+      const next: GNode[] = [];
+      for (const n of frontier)
+        for (const m of adj.get(n) ?? [])
+          if (!keep.has(m)) {
+            keep.add(m);
+            next.push(m);
+          }
+      frontier = next;
+    }
+    list = list.filter((n) => keep.has(n));
+    links = links.filter((l) => keep.has(l.source) && keep.has(l.target));
+  }
+
+  for (const l of links) {
+    l.source.degree++;
+    l.target.degree++;
+  }
+  if (!s.orphans && !center) list = list.filter((n) => n.degree > 0);
+  return { nodes: list, links, center: center ? (nodes.get(center) ?? null) : null };
+}
+
+export type GraphOptions = { center?: string | null };
+
+export function renderGraph(
+  container: HTMLElement,
+  open: (path: string, newTab: boolean) => void,
+  signal: AbortSignal,
+  opts: GraphOptions = {},
+) {
+  const local = opts.center !== undefined;
+  const s = loadSettings(local);
+  const save = () => localStorage.setItem(storeKey(local), JSON.stringify(s));
+
   const wrap = document.createElement("div");
-  wrap.className = "graph-view";
+  wrap.className = `graph-view${local ? " is-local" : ""}`;
   const canvas = document.createElement("canvas");
   wrap.append(canvas);
   container.append(wrap);
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  if (camera.root !== vault.root) {
-    camera.root = vault.root;
-    camera.set = false;
+  if (!local && globalCamera.root !== vault.root) {
+    globalCamera.root = vault.root;
+    globalCamera.set = false;
     positions.clear();
   }
-  const notes = vault.files.filter((f) => f.ext === "md");
-  if (!notes.length) {
-    wrap.innerHTML = '<div class="view-error">Abra uma pasta com notas para ver o grafo.</div>';
-    return;
-  }
-  const byRel = new Map<string, GNode>();
-  const nodes: GNode[] = notes.map((file) => {
-    const p = positions.get(file.rel);
-    const n: GNode = { id: file.rel, file, degree: 0, r: 3, x: p?.x, y: p?.y };
-    byRel.set(file.rel, n);
-    return n;
-  });
-  const links: GLink[] = [];
-  for (const f of notes) {
-    for (const rel of f.links) {
-      const target = byRel.get(rel);
-      const source = byRel.get(f.rel);
-      if (!target || !source || target === source) continue;
-      links.push({ source, target });
-      source.degree++;
-      target.degree++;
-    }
-  }
-  for (const n of nodes) n.r = 3 + Math.sqrt(n.degree) * 1.7;
-  const neighbors = new Map<GNode, Set<GNode>>();
-  for (const l of links) {
-    const s = l.source as GNode;
-    const t = l.target as GNode;
-    if (!neighbors.has(s)) neighbors.set(s, new Set());
-    if (!neighbors.has(t)) neighbors.set(t, new Set());
-    neighbors.get(s)?.add(t);
-    neighbors.get(t)?.add(s);
-  }
-
-  const hasPositions = nodes.some((n) => n.x !== undefined);
-  const sim = forceSimulation(nodes)
-    .force("link", forceLink<GNode, GLink>(links).distance(70).strength(0.5))
-    .force("charge", forceManyBody<GNode>().strength(-140).distanceMax(500))
-    .force("x", forceX(0).strength(0.05))
-    .force("y", forceY(0).strength(0.05))
-    .force("collide", forceCollide<GNode>((n) => n.r + 4))
-    .stop();
-  // Assenta o grafo antes do primeiro desenho, para ele não nascer embolado no centro.
-  if (!hasPositions) sim.tick(nodes.length > 1500 ? 60 : 300);
-  sim.alpha(hasPositions ? 0.3 : 0.05).on("tick", () => draw()).restart();
-  signal.addEventListener("abort", () => {
-    sim.stop();
-    for (const n of nodes) if (n.x != null && n.y != null) positions.set(n.id, { x: n.x, y: n.y });
-  });
+  const camera = local ? { x: 0, y: 0, k: 1, set: false, root: null } : globalCamera;
 
   const css = getComputedStyle(document.body);
   const color = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   const C = {
-    node: color("--graph-node", "#999"),
-    focus: color("--interactive-accent", "#8a5cf5"),
-    line: color("--graph-line", "#444"),
-    text: color("--text-normal", "#ddd"),
-    tag: color("--graph-node-unresolved", "#666"),
+    node: color("--graph-node", "#888"),
+    focus: color("--graph-node-focused", "#000"),
+    faint: color("--graph-node-unresolved", "#bbb"),
+    line: color("--graph-line", "#ccc"),
+    lineFocus: color("--graph-line-focused", "#000"),
+    text: color("--graph-text", "#222"),
+    font: color("--font-interface", "monospace"),
   };
 
+  let model = buildModel(s, opts.center ?? null);
+  let neighbors = new Map<GNode, Set<GNode>>();
+  let sim: Simulation<GNode, GLink> | null = null;
+  let hover: GNode | null = null;
   let W = 0;
   let H = 0;
   const dpr = window.devicePixelRatio || 1;
-  const resize = () => {
-    W = wrap.clientWidth;
-    H = wrap.clientHeight;
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    canvas.style.width = `${W}px`;
-    canvas.style.height = `${H}px`;
-    if (!camera.set && W > 0) {
-      fit();
-      camera.set = true;
-    }
-    draw();
-  };
-  const ro = new ResizeObserver(resize);
-  ro.observe(wrap);
-  signal.addEventListener("abort", () => ro.disconnect());
 
-  let hover: GNode | null = null;
+  const radius = (n: GNode) => (n.kind === "tag" ? 3.5 : 3) * s.nodeSize * (1 + Math.sqrt(n.degree) * 0.45);
+
+  function storePositions() {
+    for (const n of model.nodes) if (n.x != null && n.y != null) positions.set(n.id, { x: n.x, y: n.y });
+  }
+
+  function applyForces() {
+    if (!sim) return;
+    sim
+      .force("link", forceLink<GNode, GLink>(model.links).distance(s.linkDistance * 0.45).strength(s.linkForce * 0.5))
+      .force("charge", forceManyBody<GNode>().strength(-s.repelForce * 32).distanceMax(900))
+      .force("x", forceX(0).strength(s.centerForce * 0.14))
+      .force("y", forceY(0).strength(s.centerForce * 0.14))
+      .force("collide", forceCollide<GNode>((n) => n.r + 3));
+  }
+
+  function start() {
+    sim?.stop();
+    neighbors = new Map();
+    for (const l of model.links) {
+      if (!neighbors.has(l.source)) neighbors.set(l.source, new Set());
+      if (!neighbors.has(l.target)) neighbors.set(l.target, new Set());
+      neighbors.get(l.source)?.add(l.target);
+      neighbors.get(l.target)?.add(l.source);
+    }
+    for (const n of model.nodes) n.r = radius(n);
+    if (model.center) {
+      model.center.fx = 0;
+      model.center.fy = 0;
+    }
+    // Contado antes de criar a simulação: o d3 dá posição inicial a todo ponto que não tem.
+    const fresh = model.nodes.filter((n) => n.x === undefined).length;
+    sim = forceSimulation(model.nodes).stop();
+    applyForces();
+    // Assenta o grafo antes do primeiro desenho, para ele não nascer embolado no centro.
+    if (fresh > model.nodes.length / 3) sim.tick(model.nodes.length > 1500 ? 60 : 300);
+    sim.alpha(fresh ? 0.3 : 0.08).on("tick", draw).restart();
+  }
+
+  function rebuild() {
+    storePositions();
+    model = buildModel(s, opts.center ?? null);
+    hover = null;
+    start();
+    draw();
+  }
 
   /** Enquadra todas as notas na tela, com folga. */
   function fit() {
+    if (!model.nodes.length || !W) return;
     let x0 = Infinity;
     let y0 = Infinity;
     let x1 = -Infinity;
     let y1 = -Infinity;
-    for (const n of nodes) {
-      x0 = Math.min(x0, n.x ?? 0);
-      y0 = Math.min(y0, n.y ?? 0);
-      x1 = Math.max(x1, n.x ?? 0);
-      y1 = Math.max(y1, n.y ?? 0);
+    for (const n of model.nodes) {
+      x0 = Math.min(x0, (n.x ?? 0) - n.r);
+      y0 = Math.min(y0, (n.y ?? 0) - n.r);
+      x1 = Math.max(x1, (n.x ?? 0) + n.r);
+      y1 = Math.max(y1, (n.y ?? 0) + n.r);
     }
-    const k = Math.min(1.6, Math.max(0.05, Math.min((W - 160) / Math.max(1, x1 - x0), (H - 160) / Math.max(1, y1 - y0))));
+    // Folga para os nomes embaixo e dos lados dos pontos da borda.
+    const pad = Math.min(local ? 90 : 200, W * 0.22);
+    const k = Math.min(local ? 1.4 : 1.2, Math.max(0.05, Math.min((W - pad) / Math.max(1, x1 - x0), (H - pad) / Math.max(1, y1 - y0))));
     camera.k = k;
     camera.x = W / 2 - ((x0 + x1) / 2) * k;
     camera.y = H / 2 - ((y0 + y1) / 2) * k;
@@ -135,45 +257,125 @@ export function renderGraph(container: HTMLElement, open: (path: string, newTab:
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    if (!model.nodes.length) {
+      ctx.fillStyle = C.faint;
+      ctx.font = `13px ${C.font}`;
+      ctx.textAlign = "center";
+      ctx.fillText(local ? "Sem links nesta nota." : "Nenhuma nota com esses filtros.", W / 2, H / 2);
+      return;
+    }
     ctx.translate(camera.x, camera.y);
     ctx.scale(camera.k, camera.k);
+    const k = camera.k;
     const near = hover ? neighbors.get(hover) : null;
-    const dim = (n: GNode) => hover !== null && n !== hover && !near?.has(n);
+    const lit = (n: GNode) => !hover || n === hover || !!near?.has(n);
 
-    ctx.lineWidth = 1 / camera.k;
-    for (const l of links) {
-      const s = l.source as GNode;
-      const t = l.target as GNode;
-      const lit = hover && (s === hover || t === hover);
-      ctx.strokeStyle = lit ? C.focus : C.line;
-      ctx.globalAlpha = hover && !lit ? 0.15 : lit ? 0.9 : 0.6;
+    // Linhas
+    const lw = s.linkThickness / k;
+    for (const l of model.links) {
+      const on = hover !== null && (l.source === hover || l.target === hover);
+      ctx.strokeStyle = on ? C.lineFocus : C.line;
+      ctx.globalAlpha = hover && !on ? 0.2 : 1;
+      ctx.lineWidth = on ? lw * 1.6 : lw;
+      const sx = l.source.x ?? 0;
+      const sy = l.source.y ?? 0;
+      const tx = l.target.x ?? 0;
+      const ty = l.target.y ?? 0;
       ctx.beginPath();
-      ctx.moveTo(s.x ?? 0, s.y ?? 0);
-      ctx.lineTo(t.x ?? 0, t.y ?? 0);
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(tx, ty);
       ctx.stroke();
+      if (s.arrows) {
+        const ang = Math.atan2(ty - sy, tx - sx);
+        const ex = tx - Math.cos(ang) * (l.target.r + 1.5 / k);
+        const ey = ty - Math.sin(ang) * (l.target.r + 1.5 / k);
+        const size = (4 + s.linkThickness * 2) / k;
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(ex - Math.cos(ang - 0.45) * size, ey - Math.sin(ang - 0.45) * size);
+        ctx.lineTo(ex - Math.cos(ang + 0.45) * size, ey - Math.sin(ang + 0.45) * size);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
-    for (const n of nodes) {
-      ctx.globalAlpha = dim(n) ? 0.2 : 1;
-      ctx.fillStyle = n === hover ? C.focus : C.node;
+
+    // Pontos: a forma diz o tipo (nota cheia, tag vazada, anexo quadrado, link sem arquivo apagado).
+    for (const n of model.nodes) {
+      const x = n.x ?? 0;
+      const y = n.y ?? 0;
+      ctx.globalAlpha = lit(n) ? 1 : 0.18;
+      const focus = n === hover || n === model.center;
+      ctx.fillStyle = focus ? C.focus : n.kind === "unresolved" ? C.faint : C.node;
+      ctx.strokeStyle = ctx.fillStyle;
       ctx.beginPath();
-      ctx.arc(n.x ?? 0, n.y ?? 0, n.r, 0, Math.PI * 2);
-      ctx.fill();
+      if (n.kind === "attachment") {
+        ctx.rect(x - n.r, y - n.r, n.r * 2, n.r * 2);
+        ctx.fill();
+      } else if (n.kind === "tag") {
+        ctx.lineWidth = Math.max(1.2 / k, n.r * 0.35);
+        ctx.arc(x, y, n.r * 0.85, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.arc(x, y, n.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (n === model.center) {
+        ctx.lineWidth = 1.5 / k;
+        ctx.beginPath();
+        ctx.arc(x, y, n.r + 4 / k, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
-    // Nomes: perto do zoom de leitura para todos, sempre para o ponto em foco e vizinhos.
-    const labelAlpha = Math.min(1, Math.max(0, (camera.k - 0.45) / 0.4));
-    ctx.font = `${12 / camera.k}px ${css.getPropertyValue("--font-interface").trim() || "sans-serif"}`;
+
+    // Nomes: aparecem com o zoom (o "esmaecer" do Obsidian), sempre no ponto em foco e vizinhos.
+    const k0 = 0.4 * 2 ** -s.textFade;
+    const labelAlpha = Math.min(1, Math.max(0, (k - k0) / (k0 * 0.7)));
+    ctx.font = `${11 / k}px ${C.font}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    for (const n of nodes) {
-      const focus = n === hover || near?.has(n);
-      const a = focus ? 1 : hover ? labelAlpha * 0.2 : labelAlpha;
+    const vx0 = -camera.x / k;
+    const vy0 = -camera.y / k;
+    const vx1 = vx0 + W / k;
+    const vy1 = vy0 + H / k;
+    for (const n of model.nodes) {
+      const x = n.x ?? 0;
+      const y = n.y ?? 0;
+      if (x < vx0 - 200 || x > vx1 + 200 || y < vy0 - 50 || y > vy1 + 50) continue;
+      const focus = n === hover || n === model.center || !!near?.has(n);
+      const a = focus ? 1 : hover ? labelAlpha * 0.15 : labelAlpha;
       if (a <= 0.02) continue;
       ctx.globalAlpha = a;
-      ctx.fillStyle = C.text;
-      ctx.fillText(n.file.basename, n.x ?? 0, (n.y ?? 0) + n.r + 4 / camera.k);
+      ctx.fillStyle = n.kind === "unresolved" ? C.faint : C.text;
+      ctx.fillText(n.label, x, y + n.r + 4 / k);
     }
     ctx.globalAlpha = 1;
   }
+
+  const resize = () => {
+    W = wrap.clientWidth;
+    H = wrap.clientHeight;
+    canvas.width = Math.max(1, W * dpr);
+    canvas.height = Math.max(1, H * dpr);
+    canvas.style.width = `${W}px`;
+    canvas.style.height = `${H}px`;
+    if (!camera.set && W > 0) {
+      fit();
+      camera.set = true;
+    }
+    draw();
+  };
+
+  start();
+  const ro = new ResizeObserver(resize);
+  ro.observe(wrap);
+  signal.addEventListener("abort", () => {
+    ro.disconnect();
+    sim?.stop();
+    storePositions();
+  });
+
+  // ---------- Mouse ----------
 
   const toWorld = (cx: number, cy: number) => {
     const r = canvas.getBoundingClientRect();
@@ -183,7 +385,7 @@ export function renderGraph(container: HTMLElement, open: (path: string, newTab:
     const p = toWorld(cx, cy);
     let best: GNode | null = null;
     let bestD = Infinity;
-    for (const n of nodes) {
+    for (const n of model.nodes) {
       const d = Math.hypot((n.x ?? 0) - p.x, (n.y ?? 0) - p.y);
       if (d < Math.max(n.r + 3, 8 / camera.k) && d < bestD) {
         best = n;
@@ -200,13 +402,11 @@ export function renderGraph(container: HTMLElement, open: (path: string, newTab:
       const r = canvas.getBoundingClientRect();
       const mx = e.clientX - r.left;
       const my = e.clientY - r.top;
-      if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 0) {
-        const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002));
-        const k = Math.min(6, Math.max(0.05, camera.k * factor));
-        camera.x = mx - ((mx - camera.x) * k) / camera.k;
-        camera.y = my - ((my - camera.y) * k) / camera.k;
-        camera.k = k;
-      }
+      const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002));
+      const k = Math.min(8, Math.max(0.03, camera.k * factor));
+      camera.x = mx - ((mx - camera.x) * k) / camera.k;
+      camera.y = my - ((my - camera.y) * k) / camera.k;
+      camera.k = k;
       draw();
     },
     { passive: false, signal },
@@ -222,7 +422,7 @@ export function renderGraph(container: HTMLElement, open: (path: string, newTab:
       if (node) {
         node.fx = node.x;
         node.fy = node.y;
-        sim.alphaTarget(0.2).restart();
+        sim?.alphaTarget(0.25).restart();
       }
     },
     { signal },
@@ -234,7 +434,7 @@ export function renderGraph(container: HTMLElement, open: (path: string, newTab:
         const h = pick(e.clientX, e.clientY);
         if (h !== hover) {
           hover = h;
-          canvas.style.cursor = h ? "pointer" : "default";
+          canvas.style.cursor = h?.file ? "pointer" : "default";
           draw();
         }
         return;
@@ -262,12 +462,13 @@ export function renderGraph(container: HTMLElement, open: (path: string, newTab:
       if (!drag) return;
       const { node, moved } = drag;
       drag = null;
-      if (node) {
+      if (!node) return;
+      if (node !== model.center) {
         node.fx = null;
         node.fy = null;
-        sim.alphaTarget(0);
-        if (!moved) open(node.file.path, e.metaKey || e.ctrlKey);
       }
+      sim?.alphaTarget(0);
+      if (!moved && node.file) open(node.file.path, e.metaKey || e.ctrlKey);
     },
     { signal },
   );
@@ -289,4 +490,149 @@ export function renderGraph(container: HTMLElement, open: (path: string, newTab:
     },
     { signal },
   );
+
+  wrap.append(controls());
+
+  // ---------- Painel de opções (canto superior direito, como no Obsidian) ----------
+
+  function controls(): HTMLElement {
+    const panel = document.createElement("div");
+    const openKey = `${storeKey(local)}.open`;
+    panel.className = `graph-controls${localStorage.getItem(openKey) === "1" ? "" : " is-closed"}`;
+    const toggle = document.createElement("button");
+    toggle.className = "clickable-icon graph-controls-button";
+    toggle.title = "Opções do grafo";
+    toggle.innerHTML = icon("settings");
+    toggle.onclick = () => {
+      panel.classList.toggle("is-closed");
+      localStorage.setItem(openKey, panel.classList.contains("is-closed") ? "0" : "1");
+    };
+    const body = document.createElement("div");
+    body.className = "graph-controls-body";
+    panel.append(toggle, body);
+
+    const section = (title: string, rows: HTMLElement[], closed = false) => {
+      const sec = document.createElement("div");
+      sec.className = `graph-control-section${closed ? " is-collapsed" : ""}`;
+      const head = document.createElement("div");
+      head.className = "graph-control-section-header";
+      head.innerHTML = `${icon("chevronDown", "collapse-icon")}<span></span>`;
+      (head.lastElementChild as HTMLElement).textContent = title;
+      head.onclick = () => sec.classList.toggle("is-collapsed");
+      const content = document.createElement("div");
+      content.className = "graph-control-section-content";
+      content.append(...rows);
+      sec.append(head, content);
+      return sec;
+    };
+    const row = (label: string, control: HTMLElement) => {
+      const r = document.createElement("label");
+      r.className = "graph-control-row";
+      const t = document.createElement("span");
+      t.textContent = label;
+      r.append(t, control);
+      return r;
+    };
+    type BoolKey = "tags" | "attachments" | "existingOnly" | "orphans" | "arrows";
+    const flag = (label: string, key: BoolKey, after: () => void) => {
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.className = "toggle";
+      input.checked = s[key];
+      input.onchange = () => {
+        s[key] = input.checked;
+        save();
+        after();
+      };
+      return row(label, input);
+    };
+    type NumKey = "textFade" | "nodeSize" | "linkThickness" | "centerForce" | "repelForce" | "linkForce" | "linkDistance" | "depth";
+    const slider = (label: string, key: NumKey, min: number, max: number, step: number, after: () => void) => {
+      const input = document.createElement("input");
+      input.type = "range";
+      input.className = "slider";
+      Object.assign(input, { min: String(min), max: String(max), step: String(step), value: String(s[key]) });
+      input.oninput = () => {
+        s[key] = Number(input.value);
+        save();
+        after();
+      };
+      const r = row(label, input);
+      r.classList.add("is-slider");
+      return r;
+    };
+    const reheat = () => {
+      applyForces();
+      sim?.alpha(0.5).restart();
+    };
+    const resizeNodes = () => {
+      for (const n of model.nodes) n.r = radius(n);
+      applyForces();
+      sim?.alpha(0.1).restart();
+      draw();
+    };
+
+    const search = document.createElement("input");
+    search.type = "search";
+    search.className = "graph-search";
+    search.placeholder = "Buscar arquivos...";
+    search.spellcheck = false;
+    search.value = s.search;
+    let timer = 0;
+    search.oninput = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        s.search = search.value;
+        save();
+        rebuild();
+      }, 200);
+    };
+    search.onkeydown = (e) => e.stopPropagation();
+
+    const filters = [
+      ...(local ? [slider("Profundidade", "depth", 1, 5, 1, rebuild)] : [search]),
+      flag("Tags", "tags", rebuild),
+      flag("Anexos", "attachments", rebuild),
+      flag("Só arquivos que existem", "existingOnly", rebuild),
+      ...(local ? [] : [flag("Órfãos", "orphans", rebuild)]),
+    ];
+    const display = [
+      flag("Setas", "arrows", draw),
+      slider("Esmaecer nomes", "textFade", -3, 3, 0.1, draw),
+      slider("Tamanho dos pontos", "nodeSize", 0.2, 4, 0.1, resizeNodes),
+      slider("Espessura das linhas", "linkThickness", 0.2, 5, 0.1, draw),
+    ];
+    const forces = [
+      slider("Força do centro", "centerForce", 0, 1, 0.01, reheat),
+      slider("Repulsão", "repelForce", 0, 20, 0.1, reheat),
+      slider("Força dos links", "linkForce", 0, 1, 0.01, reheat),
+      slider("Distância dos links", "linkDistance", 30, 500, 1, reheat),
+    ];
+
+    const actions = document.createElement("div");
+    actions.className = "graph-control-actions";
+    const shuffle = document.createElement("button");
+    shuffle.textContent = "Reorganizar";
+    shuffle.onclick = () => {
+      for (const n of model.nodes) {
+        if (n === model.center) continue;
+        n.x = (Math.random() - 0.5) * 400;
+        n.y = (Math.random() - 0.5) * 400;
+      }
+      positions.clear();
+      sim?.alpha(1).restart();
+    };
+    const reset = document.createElement("button");
+    reset.textContent = "Restaurar padrão";
+    reset.onclick = () => {
+      localStorage.removeItem(storeKey(local));
+      Object.assign(s, loadSettings(local));
+      panel.replaceWith(controls());
+      rebuild();
+    };
+    actions.append(shuffle, reset);
+
+    body.append(section("Filtros", filters), section("Exibição", display), section("Forças", forces, true), actions);
+    return panel;
+  }
 }

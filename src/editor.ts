@@ -9,16 +9,16 @@ import { tags as t } from "@lezer/highlight";
 
 export type Lang = "markdown" | "json" | "yaml";
 
-/** Modo de origem do Obsidian: títulos maiores, marcas do markdown apagadas. */
+/** Modo de origem: títulos em serif, marcas do markdown apagadas. */
 const mdHighlight = HighlightStyle.define([
-  { tag: t.heading1, fontSize: "1.6em", fontWeight: "700" },
-  { tag: t.heading2, fontSize: "1.4em", fontWeight: "700" },
-  { tag: t.heading3, fontSize: "1.25em", fontWeight: "700" },
-  { tag: [t.heading4, t.heading5, t.heading6], fontSize: "1.1em", fontWeight: "700" },
+  { tag: t.heading1, fontFamily: "var(--serif)", fontSize: "2.2em", fontWeight: "400" },
+  { tag: t.heading2, fontFamily: "var(--serif)", fontSize: "1.8em", fontWeight: "400" },
+  { tag: t.heading3, fontFamily: "var(--serif)", fontSize: "1.45em", fontWeight: "400" },
+  { tag: [t.heading4, t.heading5, t.heading6], fontWeight: "600" },
   { tag: t.strong, fontWeight: "700" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strikethrough, textDecoration: "line-through" },
-  { tag: t.link, color: "var(--text-accent)" },
+  { tag: t.link, textDecoration: "underline" },
   { tag: t.url, color: "var(--text-faint)" },
   { tag: t.monospace, fontFamily: "var(--font-monospace)", fontSize: "0.9em", color: "var(--code-normal)" },
   { tag: t.quote, color: "var(--text-muted)" },

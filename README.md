@@ -2,7 +2,7 @@
 
 Editor de notas para desktop (macOS, Windows, Linux), feito com Tauri 2. Abre uma pasta do Obsidian (cofre) e lê os mesmos tipos de arquivo que ele.
 
-A interface copia o layout do Obsidian (faixa de ícones, explorador, abas, painel direito, busca rápida, configurações) como ponto de partida. A identidade visual própria vem depois.
+A interface segue o layout do Obsidian (faixa de ícones, explorador, abas, painel direito, busca rápida, configurações) com a identidade "Serif & Mono" do Paradigma: preto e branco, Instrument Serif nos títulos, Geist Mono no resto, cantos retos e sombra pontilhada.
 
 ## O que abre
 
@@ -16,7 +16,7 @@ A interface copia o layout do Obsidian (faixa de ícones, explorador, abas, pain
 | Vídeo | mkv, mov, mp4, ogv, webm | Player |
 | PDF | pdf | Páginas desenhadas pelo pdf.js, sob demanda |
 
-Também tem o grafo das notas (⌘G), a busca no texto de todas as notas (⌘⇧F) e a nota do dia (ícone de calendário).
+Também tem o grafo das notas (⌘G), com as opções do Obsidian (filtros, tags, anexos, órfãos, setas, tamanho dos pontos, espessura das linhas e forças) e um grafo local no painel direito; a busca no texto de todas as notas (⌘⇧F); e a nota do dia (ícone de calendário).
 
 ## Atalhos
 
@@ -54,7 +54,7 @@ Precisa de Rust e Node. No Linux, também das dependências do WebKitGTK ([lista
 - `src/main.ts`: abas, histórico, salvamento automático, painéis e atalhos. `src/tree.ts`: explorador. `src/switcher.ts`: busca rápida. `src/search.ts`: busca no texto. `src/settings.ts`: configurações.
 - `src/markdown.ts`: leitura com `marked`, HTML limpo com `DOMPurify` (um `.md` pode trazer `<script>`).
 - `src/views/`: `canvas.ts`, `base.ts` e `baseExpr.ts` (as fórmulas das bases, interpretadas sem `eval`), `graph.ts` (d3-force), `media.ts`, `pdf.ts`.
-- `src/styles.css`: cores do tema padrão do Obsidian, claro e escuro, com os mesmos nomes de variáveis.
+- `src/styles.css`: tokens da identidade Serif & Mono (claro e escuro); as variáveis com nome do Obsidian apontam para eles. Fontes embutidas pelo Fontsource.
 
 ## Limites conhecidos
 

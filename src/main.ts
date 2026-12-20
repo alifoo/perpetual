@@ -1,3 +1,6 @@
+import "@fontsource-variable/geist-mono";
+import "@fontsource/instrument-serif/400.css";
+import "@fontsource/instrument-serif/400-italic.css";
 import type { EditorState } from "@codemirror/state";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -348,19 +351,34 @@ function renderStatus() {
 
 // ---------- Painel direito ----------
 
-let rightPane: "outline" | "backlinks" = "outline";
+let rightPane: "outline" | "backlinks" | "graph" = "outline";
+let rightAbort: AbortController | null = null;
 
 function renderRight() {
   const right = $("right");
   if (right.hidden) return;
   for (const b of right.querySelectorAll<HTMLElement>("[data-right]")) b.classList.toggle("is-active", b.dataset.right === rightPane);
   const box = $("right-content");
+  rightAbort?.abort();
+  rightAbort = new AbortController();
   box.replaceChildren();
+  box.classList.toggle("is-graph", rightPane === "graph");
   const title = document.createElement("div");
   title.className = "side-dock-title";
   box.append(title);
   const tab = active;
-  if (rightPane === "outline") {
+  if (rightPane === "graph") {
+    title.textContent = "Grafo local";
+    const rel = tab.kind === "markdown" && tab.nav.path ? relTo(vault.root, tab.nav.path) : null;
+    if (!rel) {
+      box.append(Object.assign(document.createElement("div"), { className: "pane-empty", textContent: "Abra uma nota do cofre." }));
+      return;
+    }
+    const holder = document.createElement("div");
+    holder.className = "local-graph";
+    box.append(holder);
+    renderGraph(holder, (p, n) => void openPath(p, n), rightAbort.signal, { center: rel });
+  } else if (rightPane === "outline") {
     title.textContent = "Estrutura";
     const hs = tab.kind === "markdown" ? headingsOf(textOf(tab)) : [];
     if (!hs.length) box.append(Object.assign(document.createElement("div"), { className: "pane-empty", textContent: "Sem títulos." }));
