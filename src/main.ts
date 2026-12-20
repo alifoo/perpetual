@@ -1,3 +1,5 @@
+import { makeBeltMovable } from "./belt";
+import { makeSheetResizable } from "./sheet";
 import type { EditorState } from "@codemirror/state";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -327,6 +329,7 @@ function paperRow(tab: Tab, sheet: HTMLElement): HTMLElement {
   const row = document.createElement("div");
   row.className = "paper-row";
   row.append(sheet);
+  makeSheetResizable(row, sheet);
   if (tab.kind === "markdown" && tab.nav.path) dock.mount(row, sheet, tab.nav.path);
   return row;
 }
@@ -788,6 +791,7 @@ onClick("new-tab", () => {
   tabs.splice(tabs.indexOf(active) + 1, 0, t);
   activate(t);
 });
+makeBeltMovable(document.querySelector<HTMLElement>(".belt")!, document.querySelector<HTMLElement>(".workspace-main")!);
 onClick("belt-new", () => void newNote());
 onClick("belt-open", switcher);
 onClick("belt-map", () => toggleMap());

@@ -584,12 +584,21 @@ select.dropdown {
 
 .paper-row { position: relative; display: flex; justify-content: center; align-items: flex-start; min-width: min-content; }
 .markdown-sizer.paper {
-  flex: 0 1 calc(var(--file-line-width) + 112px); max-width: calc(var(--file-line-width) + 112px); min-width: 420px; margin: 0;
+  position: relative; flex: 1 1 auto; max-width: none; min-width: 420px; margin: 0;
   min-height: calc(100vh - 190px); padding: 44px 56px 96px;
   background: var(--paper); border: 1px solid var(--sheet-line); border-radius: 3px;
   box-shadow: 0 18px 40px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.12);
 }
-.markdown-source-view.is-code .markdown-sizer.paper { flex-basis: 1000px; max-width: 1000px; }
+.markdown-sizer.paper.is-sized { flex-grow: 0; flex-shrink: 1; }
+.sheet-handle { position: absolute; top: 0; bottom: 0; width: 12px; cursor: ew-resize; z-index: 4; }
+.sheet-handle.is-left { left: -7px; }
+.sheet-handle.is-right { right: -7px; }
+.sheet-handle::after {
+  content: ""; position: absolute; left: 4px; top: 50vh; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px;
+  background: var(--accent); opacity: 0; transition: opacity 0.12s;
+}
+.sheet-handle:hover::after, .is-resizing-sheet .sheet-handle::after { opacity: 0.55; }
+.is-resizing-sheet, .is-resizing-sheet * { cursor: ew-resize !important; user-select: none !important; }
 .paper .cm-host .cm-content { padding-bottom: 30vh; }
 
 .dock-col { position: relative; flex: 0 0 330px; margin-left: -14px; z-index: 3; }
@@ -670,6 +679,14 @@ select.dropdown {
   background: linear-gradient(#ffffff, #eeeeee); border: 1px solid var(--line); border-radius: 20px;
   box-shadow: 0 8px 22px rgb(0 0 0 / 0.16), inset 0 1px 0 #fff;
 }
+.belt.is-placed { bottom: auto; transform: none; }
+.belt.is-dragging { cursor: grabbing; box-shadow: 0 14px 32px rgb(0 0 0 / 0.24), inset 0 1px 0 #fff; }
+.belt-grip {
+  width: 10px; height: 18px; margin: 0 4px 0 2px; cursor: grab; opacity: 0.45;
+  background: radial-gradient(circle, var(--ink) 1.1px, transparent 1.4px) 0 0 / 5px 6px;
+}
+.belt-grip:hover { opacity: 0.8; }
+.belt.is-dragging .belt-grip { cursor: grabbing; }
 .theme-dark .belt { background: var(--chrome); box-shadow: 0 8px 22px rgb(0 0 0 / 0.5); }
 .belt-button { width: 34px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 14px; background: none; color: var(--ink); }
 .belt-button .svg-icon { width: 16px; height: 16px; }

@@ -2,7 +2,7 @@
 
 A desktop note editor (macOS, Windows, Linux) that maps what you are learning. Built with Tauri 2. It opens an Obsidian folder (vault) and reads the same file types.
 
-Each note is a sheet of paper on a desk ruled like a notebook. As you write, folha reads the note, finds the **ecosystem** it belongs to (the field of knowledge, such as "Distributed systems") and the concepts it covers, and grows a skill tree of that field: what you have mastered, what you are writing about now, what you are approaching, what you are forgetting, and the rest of the field still in the fog.
+Each note is a sheet of paper on a desk ruled like a notebook. The sheet fills the desk; drag either edge to narrow it (double-click an edge to fill it again). As you write, folha reads the note, finds the **ecosystem** it belongs to (the field of knowledge, such as "Distributed systems") and the concepts it covers, and grows a skill tree of that field: what you have mastered, what you are writing about now, what you are approaching, what you are forgetting, and the rest of the field still in the fog.
 
 The look is "Aqua today": the material of Mac OS X 2001 (glossy pill buttons, blue gradient selection, blue-grey source list, inset fields, glass dots) in a clean layout, with Lucida Grande.
 
@@ -13,7 +13,7 @@ The look is "Aqua today": the material of Mac OS X 2001 (glossy pill buttons, bl
   - **Approaching**: the concepts you are closest to, with why ("you mentioned it in 3 notes, and you already know Consensus and Quorum").
   - **Link**: a passage that talks about another note without linking to it. "Link" turns it into `[[Note|passage]]`.
   - **Correction** and **Check yourself**: from "Review with AI" (⌘⇧R). Accept replaces the passage in the note.
-- **The belt** at the bottom of the desk: new note, quick open, ecosystem map, graph, review with AI.
+- **The belt** floats over the desk: new note, quick open, ecosystem map, graph, review with AI. Drag it by its grip (or any spot between the buttons) to put it anywhere; double-click the grip to send it back to the bottom center.
 - **The ecosystem pane** in the sidebar (sprout icon) lists the concepts by state, and the file tree shows a dot with the state of each note. The pill in the title bar shows the current ecosystem and level.
 
 States: a concept is *mastered* when a note explains it (or it has a note of its own with substance), *forgetting* when the notes about it were last touched more than 21 days ago, *writing now* when the open note explains it, and *approaching* when you know most of what it requires or keep mentioning it.
@@ -78,7 +78,7 @@ Needs Rust and Node. On Linux, also the WebKitGTK dependencies ([list](https://t
 - `src-tauri/src/lib.rs`: file commands, `scan_vault` (reads the whole vault once: paths, dates and note text), `vault_root`, `initial_file`, `knowledge_load`/`knowledge_save` and `ai_claude`.
 - `src/ai.ts`: the one door to a model (`askJson`), for Claude Code and local servers.
 - `src/knowledge.ts`: the index (notes, ecosystems, reviews), the learning queue, the prompts and the model of what you know (states, closeness, level).
-- `src/dock.ts`: windows docked to the sheet. `src/learnUi.ts`: their content, the map and the ecosystem pane.
+- `src/dock.ts`: windows docked to the sheet. `src/sheet.ts`: the sheet's width. `src/belt.ts`: moving the belt. `src/learnUi.ts`: their content, the map and the ecosystem pane.
 - `src/vault.ts`: the vault index (properties, tags, links resolved as in Obsidian, backlinks).
 - `src/main.ts`: tabs, history, autosave, the sheet, the belt and shortcuts. `src/tree.ts`: file tree. `src/switcher.ts`: quick open. `src/search.ts`: full-text search. `src/settings.ts`: settings.
 - `src/markdown.ts`: reading with `marked`, HTML cleaned with `DOMPurify` (a `.md` can carry `<script>`).
