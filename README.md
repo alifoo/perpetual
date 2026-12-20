@@ -1,64 +1,95 @@
 # folha
 
-Editor de notas para desktop (macOS, Windows, Linux), feito com Tauri 2. Abre uma pasta do Obsidian (cofre) e lê os mesmos tipos de arquivo que ele.
+A desktop note editor (macOS, Windows, Linux) that maps what you are learning. Built with Tauri 2. It opens an Obsidian folder (vault) and reads the same file types.
 
-A interface segue o layout do Obsidian (faixa de ícones, explorador, abas, painel direito, busca rápida, configurações) com a identidade "Aqua de hoje": o material do Mac OS X de 2001 (botões em pílula com brilho, seleção em azul degradê, lista lateral azul-acinzentada, campos afundados, bolinhas de vidro no grafo) numa composição limpa, com Lucida Grande e grade de pontos atrás do grafo, do canvas e do PDF.
+Each note is a sheet of paper on a desk ruled like a notebook. As you write, folha reads the note, finds the **ecosystem** it belongs to (the field of knowledge, such as "Distributed systems") and the concepts it covers, and grows a skill tree of that field: what you have mastered, what you are writing about now, what you are approaching, what you are forgetting, and the rest of the field still in the fog.
 
-## O que abre
+The look is "Aqua today": the material of Mac OS X 2001 (glossy pill buttons, blue gradient selection, blue-grey source list, inset fields, glass dots) in a clean layout, with Lucida Grande.
 
-| Tipo | Extensões | Como aparece |
+## The learning layer
+
+- **Windows docked to the sheet.** They sit on the right edge of the note, scroll with it and stop at the height of the passage that called them, which is underlined in the text. Drag a window by its title bar to drop it on the desk; double-click the title bar to dock it again.
+  - **Ecosystem map**: level, progress and the skill tree, from foundations at the bottom to what is ahead at the top. Click a concept to open its note, or to create it.
+  - **Approaching**: the concepts you are closest to, with why ("you mentioned it in 3 notes, and you already know Consensus and Quorum").
+  - **Link**: a passage that talks about another note without linking to it. "Link" turns it into `[[Note|passage]]`.
+  - **Correction** and **Check yourself**: from "Review with AI" (⌘⇧R). Accept replaces the passage in the note.
+- **The belt** at the bottom of the desk: new note, quick open, ecosystem map, graph, review with AI.
+- **The ecosystem pane** in the sidebar (sprout icon) lists the concepts by state, and the file tree shows a dot with the state of each note. The pill in the title bar shows the current ecosystem and level.
+
+States: a concept is *mastered* when a note explains it (or it has a note of its own with substance), *forgetting* when the notes about it were last touched more than 21 days ago, *writing now* when the open note explains it, and *approaching* when you know most of what it requires or keep mentioning it.
+
+### AI providers
+
+Settings, AI:
+
+- **Claude Code (this Mac)**, the default: runs the `claude` command already installed, with no tools, no settings, no MCP servers and no saved session (`ai_claude` in `src-tauri/src/lib.rs`). Haiku reads each note after you save it (about 5 s); Sonnet draws the ecosystem map and reviews notes.
+- **Local model**: any OpenAI-compatible server, such as llama.cpp's `llama-server`, Ollama or LM Studio. For example `llama-server -m qwen3-4b-q4_k_m.gguf --port 8080`, then point Settings at `http://127.0.0.1:8080/v1`. Every call asks for JSON that matches a schema (`response_format: json_schema`).
+- **Off**.
+
+"Learn all" reads every note that changed since it was last read, one at a time, in the background. The index lives in the app's data folder (`~/Library/Application Support/dev.alifoo.folha/knowledge/` on macOS), never inside the vault.
+
+## What it opens
+
+| Type | Extensions | How it shows |
 | --- | --- | --- |
-| Notas | md | Leitura e edição. Na leitura: propriedades, `[[links]]`, `![[embeds]]`, callouts, tarefas e tabelas |
-| Canvas | canvas | Quadro com cartões, grupos e setas. Arrastar move, ⌘ + roda dá zoom, duplo clique enquadra. ⌘E edita o JSON |
-| Bases | base | Tabela, cartões ou lista, com filtros, fórmulas, ordem e agrupamento. ⌘E edita o YAML |
-| Imagens | avif, bmp, gif, jpeg, jpg, png, svg, webp | Imagem na tela |
-| Áudio | flac, m4a, mp3, ogg, wav, webm, 3gp | Player |
-| Vídeo | mkv, mov, mp4, ogv, webm | Player |
-| PDF | pdf | Páginas desenhadas pelo pdf.js, sob demanda |
+| Notes | md | Reading and editing. Reading shows properties, `[[links]]`, `![[embeds]]`, callouts, tasks and tables |
+| Canvas | canvas | Board with cards, groups and arrows. Drag to move, ⌘ + wheel to zoom, double-click to fit. ⌘E edits the JSON |
+| Bases | base | Table, cards or list, with filters, formulas, sorting and grouping. ⌘E edits the YAML |
+| Images | avif, bmp, gif, jpeg, jpg, png, svg, webp | Image |
+| Audio | flac, m4a, mp3, ogg, wav, webm, 3gp | Player |
+| Video | mkv, mov, mp4, ogv, webm | Player |
+| PDF | pdf | Pages drawn by pdf.js, on demand |
 
-Também tem o grafo das notas (⌘G), com as opções do Obsidian (filtros, tags, anexos, órfãos, setas, tamanho dos pontos, espessura das linhas e forças) e um grafo local no painel direito; a busca no texto de todas as notas (⌘⇧F); e a nota do dia (ícone de calendário).
+There is also the note graph (⌘G) with Obsidian's options, full-text search (⌘⇧F) and the daily note (calendar icon above the file tree).
 
-## Atalhos
+## Shortcuts
 
-| Atalho (Ctrl no Windows/Linux) | O que faz |
+| Shortcut (Ctrl on Windows/Linux) | What it does |
 | --- | --- |
-| ⌘O | Busca rápida (abrir arquivo ou criar nota) |
-| ⌘N | Nova nota |
-| ⌘T, ⌘W | Nova aba, fechar aba |
-| ⌘E | Alternar leitura e edição |
-| ⌘S | Salvar agora (o app salva sozinho) |
-| ⌘G | Grafo |
-| ⌘⇧F | Buscar em todas as notas |
-| ⌘⇧O | Abrir pasta como cofre |
-| ⌘⌥← ⌘⌥→ | Voltar e avançar |
-| ⌃Tab | Próxima aba |
-| ⌘, | Configurações |
+| ⌘O | Quick open (open a file or create a note) |
+| ⌘N | New note |
+| ⌘T, ⌘W | New tab, close tab |
+| ⌘E | Switch between reading and editing |
+| ⌘S | Save now (the app saves by itself) |
+| ⌘G | Graph |
+| ⌘⇧M | Show or hide the ecosystem map |
+| ⌘⇧R | Review the note with AI |
+| ⌘⇧F | Search all notes |
+| ⌘⇧O | Open a folder as vault |
+| ⌘⌥← ⌘⌥→ | Back and forward |
+| ⌃Tab | Next tab |
+| ⌘, | Settings |
 
-Dá para arrastar arquivos para a janela, ou abrir pelo terminal: `folha notas.md`. Abrir um arquivo de dentro de um cofre (pasta com `.obsidian`) abre o cofre inteiro.
+Drop files on the window, or open from the terminal: `folha notes.md`. Opening a file inside a vault (a folder with `.obsidian`) opens the whole vault.
 
-## Rodar
+## Run
 
 ```bash
 pnpm install
-pnpm tauri dev            # desenvolvimento
-pnpm tauri dev -- -- exemplo.md   # já abrindo um arquivo
-pnpm tauri build          # instalador para o sistema atual
+pnpm tauri dev                      # development
+pnpm tauri dev -- -- example.md     # opening a file
+pnpm tauri build                    # installer for this system
 ```
 
-Precisa de Rust e Node. No Linux, também das dependências do WebKitGTK ([lista](https://tauri.app/start/prerequisites/)).
+Needs Rust and Node. On Linux, also the WebKitGTK dependencies ([list](https://tauri.app/start/prerequisites/)).
 
-## Como é feito
+## How it is built
 
-- `src-tauri/src/lib.rs`: comandos de arquivo (`read_file`, `write_file`, `create_file`, `create_dir`, `rename_path`, `exists`, `list_dir`), `scan_vault` (lê o cofre inteiro uma vez: caminhos, datas e o texto das notas), `vault_root` e `initial_file`. Imagens, áudio, vídeo e PDF chegam pelo protocolo de arquivos do Tauri.
-- `src/vault.ts`: índice do cofre (propriedades, tags, links resolvidos como no Obsidian, links de entrada).
-- `src/main.ts`: abas, histórico, salvamento automático, painéis e atalhos. `src/tree.ts`: explorador. `src/switcher.ts`: busca rápida. `src/search.ts`: busca no texto. `src/settings.ts`: configurações.
-- `src/markdown.ts`: leitura com `marked`, HTML limpo com `DOMPurify` (um `.md` pode trazer `<script>`).
-- `src/views/`: `canvas.ts`, `base.ts` e `baseExpr.ts` (as fórmulas das bases, interpretadas sem `eval`), `graph.ts` (d3-force), `media.ts`, `pdf.ts`.
-- `src/styles.css`: tokens e materiais da identidade Aqua de hoje (claro e escuro); as variáveis com nome do Obsidian apontam para eles. Usa a Lucida Grande do macOS (Inter ou a fonte do sistema nos outros).
+- `src-tauri/src/lib.rs`: file commands, `scan_vault` (reads the whole vault once: paths, dates and note text), `vault_root`, `initial_file`, `knowledge_load`/`knowledge_save` and `ai_claude`.
+- `src/ai.ts`: the one door to a model (`askJson`), for Claude Code and local servers.
+- `src/knowledge.ts`: the index (notes, ecosystems, reviews), the learning queue, the prompts and the model of what you know (states, closeness, level).
+- `src/dock.ts`: windows docked to the sheet. `src/learnUi.ts`: their content, the map and the ecosystem pane.
+- `src/vault.ts`: the vault index (properties, tags, links resolved as in Obsidian, backlinks).
+- `src/main.ts`: tabs, history, autosave, the sheet, the belt and shortcuts. `src/tree.ts`: file tree. `src/switcher.ts`: quick open. `src/search.ts`: full-text search. `src/settings.ts`: settings.
+- `src/markdown.ts`: reading with `marked`, HTML cleaned with `DOMPurify` (a `.md` can carry `<script>`).
+- `src/views/`: `canvas.ts`, `base.ts` and `baseExpr.ts` (base formulas, interpreted without `eval`), `graph.ts` (d3-force), `media.ts`, `pdf.ts`.
+- `src/styles.css`: tokens and materials, light and dark.
 
-## Limites conhecidos
+## Known limits
 
-- Bases: sem a linha de resumos (`summaries`) e sem as visões de mapa.
-- Canvas é só leitura; para mudar, ⌘E e editar o JSON.
-- Renomear um arquivo não atualiza os links que apontam para ele.
-- Os formatos de áudio e vídeo que tocam dependem do WebView de cada sistema (no Linux, dos codecs do GStreamer).
+- The windows follow passages exactly in editing mode; in reading mode they look for the passage in the rendered text, which can miss when it carries markdown.
+- Renaming a note drops what folha learned from it until it reads the note again.
+- Bases: no `summaries` row and no map views.
+- Canvas is read-only; ⌘E edits the JSON.
+- Renaming a file does not update the links that point to it.
+- Which audio and video formats play depends on each system's WebView (on Linux, the GStreamer codecs).

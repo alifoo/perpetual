@@ -1,4 +1,4 @@
-/** Peças pequenas de interface: menu de contexto e caixa de texto num modal. */
+/** Small UI pieces: context menu and a text prompt in a modal. */
 
 export type MenuItem = { label: string; run: () => void; danger?: boolean } | "separator";
 
@@ -39,12 +39,12 @@ export function showMenu(x: number, y: number, items: MenuItem[]) {
 
 window.addEventListener("keydown", (e) => e.key === "Escape" && closeMenu());
 
-/** Modal com um campo de texto; devolve o texto ou null se cancelado. */
+/** Modal with a text field; returns the text, or null if cancelled. */
 export function promptText(title: string, initial = "", placeholder = ""): Promise<string | null> {
   return new Promise((resolve) => {
     const bg = document.createElement("div");
     bg.className = "modal-container";
-    bg.innerHTML = `<div class="modal-bg"></div><div class="modal modal-prompt"><div class="modal-title"></div><input class="prompt-field" type="text"><div class="modal-button-container"><button class="mod-cancel">Cancelar</button><button class="mod-cta">OK</button></div></div>`;
+    bg.innerHTML = `<div class="modal-bg"></div><div class="modal modal-prompt"><div class="modal-title"></div><input class="prompt-field" type="text"><div class="modal-button-container"><button class="mod-cancel">Cancel</button><button class="mod-cta">OK</button></div></div>`;
     const input = bg.querySelector("input") as HTMLInputElement;
     (bg.querySelector(".modal-title") as HTMLElement).textContent = title;
     input.value = initial;

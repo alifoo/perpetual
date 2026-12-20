@@ -5,8 +5,8 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 /**
- * PDF pelo pdf.js (o WebView do Linux não mostra PDF sozinho). Cada página só é
- * desenhada quando chega perto da tela, então arquivos longos abrem rápido.
+ * PDF through pdf.js (the Linux WebView can't show PDFs on its own). Each page is only
+ * drawn when it nears the screen, so long files open fast.
  */
 export async function renderPdf(container: HTMLElement, path: string, signal: AbortSignal) {
   const wrap = document.createElement("div");
@@ -19,7 +19,7 @@ export async function renderPdf(container: HTMLElement, path: string, signal: Ab
     signal.addEventListener("abort", () => void task.destroy());
     doc = await task.promise;
   } catch (e) {
-    if (!signal.aborted) wrap.textContent = `Não consegui abrir o PDF: ${String(e)}`;
+    if (!signal.aborted) wrap.textContent = `Couldn't open the PDF: ${String(e)}`;
     return;
   }
   const width = Math.min(container.clientWidth - 48, 900);

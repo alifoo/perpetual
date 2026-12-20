@@ -1,8 +1,8 @@
 import { vault } from "./vault";
 
-/** Painel de busca: procura o texto em todas as notas e mostra as linhas onde aparece. */
+/** Search panel: looks for the text in all notes and shows the lines where it appears. */
 export function createSearch(pane: HTMLElement, open: (path: string, newTab: boolean) => void) {
-  pane.innerHTML = `<div class="search-input-container"><input type="search" placeholder="Buscar..." spellcheck="false"></div><div class="search-result-info"></div><div class="search-results"></div>`;
+  pane.innerHTML = `<div class="search-input-container"><input type="search" placeholder="Search..." spellcheck="false"></div><div class="search-result-info"></div><div class="search-results"></div>`;
   const input = pane.querySelector("input") as HTMLInputElement;
   const info = pane.querySelector(".search-result-info") as HTMLElement;
   const list = pane.querySelector(".search-results") as HTMLElement;
@@ -57,7 +57,7 @@ export function createSearch(pane: HTMLElement, open: (path: string, newTab: boo
       list.append(group);
       if (total >= 200) break;
     }
-    info.textContent = total ? `${total} ${total === 1 ? "arquivo" : "arquivos"}` : "Nada encontrado.";
+    info.textContent = total ? `${total} ${total === 1 ? "file" : "files"}` : "Nothing found.";
   }
 
   input.addEventListener("input", () => {

@@ -1,4 +1,4 @@
-/** Os formatos que o Obsidian abre, e como o app mostra cada um. */
+/** The formats Obsidian opens, and how the app shows each one. */
 export type Kind = "markdown" | "canvas" | "base" | "image" | "audio" | "video" | "pdf";
 
 const EXT: Record<string, Kind> = {
@@ -21,7 +21,7 @@ const EXT: Record<string, Kind> = {
   ogg: "audio",
   wav: "audio",
   "3gp": "audio",
-  // .webm pode ser áudio ou vídeo; o player de vídeo toca os dois.
+  // .webm can be audio or video; the video player plays both.
   webm: "video",
   mkv: "video",
   mov: "video",
@@ -40,7 +40,7 @@ export const extOf = (p: string) => {
 
 export const kindOf = (p: string): Kind | null => EXT[extOf(p)] ?? null;
 
-/** Formatos guardados como texto, que podem ser editados. */
+/** Formats stored as text, which can be edited. */
 export const isText = (k: Kind | null) => k === "markdown" || k === "canvas" || k === "base";
 
 export const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -49,7 +49,7 @@ export const parentDir = (p: string) => p.replace(/[\\/][^\\/]*$/, "") || p;
 
 const sepOf = (p: string) => (p.includes("\\") && !p.includes("/") ? "\\" : "/");
 
-/** Junta um caminho relativo (com ./ e ../) a uma pasta. */
+/** Joins a relative path (with ./ and ../) to a folder. */
 export function joinPath(dir: string, rel: string): string {
   const sep = sepOf(dir);
   const parts = dir.split(/[\\/]/);
@@ -61,7 +61,7 @@ export function joinPath(dir: string, rel: string): string {
   return parts.join(sep);
 }
 
-/** Caminho relativo ao cofre, sempre com "/", ou null se o arquivo está fora. */
+/** Path relative to the vault, always with "/", or null if the file is outside it. */
 export function relTo(root: string | null, path: string): string | null {
   if (!root) return null;
   const norm = (s: string) => s.replace(/\\/g, "/").replace(/\/+$/, "");

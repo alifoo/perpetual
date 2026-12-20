@@ -3,13 +3,13 @@ import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
 import { yaml, yamlFrontmatter } from "@codemirror/lang-yaml";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorSelection, EditorState } from "@codemirror/state";
-import { drawSelection, EditorView, keymap } from "@codemirror/view";
+import { EditorState, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, drawSelection, EditorView, keymap } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 
 export type Lang = "markdown" | "json" | "yaml";
 
-/** Modo de origem: títulos em negrito, marcas do markdown apagadas. */
+/** Source mode: bold headings, faded markdown marks. */
 const mdHighlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: "1.9em", fontWeight: "bold" },
   { tag: t.heading2, fontSize: "1.45em", fontWeight: "bold" },
@@ -33,8 +33,28 @@ const codeHighlight = HighlightStyle.define([
   { tag: [t.punctuation, t.separator, t.bracket], color: "var(--text-muted)" },
 ]);
 
+/** A passage the AI talks about, underlined in the editor (`cls` picks the style). */
+export type Mark = { from: number; to: number; cls: string };
+
+const setMarks = StateEffect.define<Mark[]>();
+const marksField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    deco = deco.map(tr.changes);
+    for (const e of tr.effects) {
+      if (!e.is(setMarks)) continue;
+      const b = new RangeSetBuilder<Decoration>();
+      for (const m of [...e.value].sort((x, y) => x.from - y.from)) if (m.to > m.from) b.add(m.from, m.to, Decoration.mark({ class: m.cls }));
+      deco = b.finish();
+    }
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 export function createEditor(parent: HTMLElement, onChange: () => void) {
   const shared = [
+    marksField,
     history(),
     drawSelection(),
     EditorView.lineWrapping,
@@ -54,7 +74,7 @@ export function createEditor(parent: HTMLElement, onChange: () => void) {
 
   return {
     view,
-    /** Estado próprio de cada aba: texto, cursor e desfazer. */
+    /** Each tab's own state: text, cursor and undo history. */
     makeState(text: string, lang: Lang) {
       return EditorState.create({ doc: text, extensions: [...shared, ...langExt(lang)] });
     },
@@ -70,11 +90,9 @@ export function createEditor(parent: HTMLElement, onChange: () => void) {
     focus() {
       view.focus();
     },
-    /** Leva o cursor ao começo de uma linha (Estrutura no modo de edição). */
-    goToLine(line: number) {
-      const l = view.state.doc.line(Math.min(Math.max(line + 1, 1), view.state.doc.lines));
-      view.dispatch({ selection: EditorSelection.cursor(l.from), scrollIntoView: true });
-      view.focus();
+    /** Underlines the passages the docked windows talk about. */
+    setMarks(marks: Mark[]) {
+      view.dispatch({ effects: setMarks.of(marks) });
     },
   };
 }

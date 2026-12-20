@@ -4,12 +4,28 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { message, open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { testAi } from "./ai";
+import { createDock } from "./dock";
 import { createEditor, type Lang } from "./editor";
 import { icon, type IconName } from "./icons";
 import { ALL_EXT, baseName, extOf, fileName, isText, joinPath, type Kind, kindOf, parentDir, relTo } from "./kinds";
-import { headingsOf, renderMarkdown } from "./markdown";
+import { renderMarkdown } from "./markdown";
 import { createSearch } from "./search";
-import { applyAppearance, openSettings, saveSettings, settings } from "./settings";
+import {
+  currentEcosystem,
+  ecosystemView,
+  learnNote,
+  learnStatus,
+  learnVault,
+  learningOn,
+  loadKnowledge,
+  noteStates,
+  onKnowledgeChange,
+  requestReview,
+  reviewing,
+} from "./knowledge";
+import { type LearnActions, marksFor, noteWindows, renderEcosystemPane } from "./learnUi";
+import { applyAppearance, openSettings, type Section, saveSettings, settings } from "./settings";
 import { openSwitcher } from "./switcher";
 import { createTree } from "./tree";
 import { promptText, showMenu } from "./ui";
@@ -25,7 +41,7 @@ document.documentElement.classList.add(isMac ? "mod-macos" : "mod-other");
 
 for (const el of document.querySelectorAll<HTMLElement>("[data-icon]")) el.innerHTML = icon(el.dataset.icon as IconName);
 
-// ---------- Abas ----------
+// ---------- Tabs ----------
 
 type Nav = { path: string | null; special: "graph" | null };
 type Tab = {
@@ -58,8 +74,8 @@ let tabs: Tab[] = [makeTab()];
 let active: Tab = tabs[0] as Tab;
 let viewAbort: AbortController | null = null;
 /**
- * A aba cujo estado está carregado no editor agora. Só dela se copia o estado do editor:
- * logo ao abrir o app o editor está vazio, e copiar dele para outra aba gravaria o arquivo vazio.
+ * The tab whose state is loaded in the editor now. Only its state is copied back from the editor:
+ * right after launch the editor is empty, and copying it into another tab would save an empty file.
  */
 let editorOwner: Tab | null = null;
 let saveTimer = 0;
@@ -71,13 +87,13 @@ editorHost.className = "cm-host";
 const editor = createEditor(editorHost, onEdit);
 
 const langOf = (k: Kind | null): Lang => (k === "canvas" ? "json" : k === "base" ? "yaml" : "markdown");
-// onEdit guarda o estado do editor na aba a cada mudança, então tab.state está sempre em dia.
+// onEdit stores the editor state in the tab on every change, so tab.state is always current.
 const textOf = (t: Tab) => t.state?.doc.toString() ?? "";
 const isDirty = (t: Tab) => isText(t.kind) && t.state !== null && textOf(t) !== t.saved;
 
 function tabTitle(t: Tab): string {
-  if (t.nav.special === "graph") return "Grafo";
-  if (!t.nav.path) return "Nova aba";
+  if (t.nav.special === "graph") return "Graph";
+  if (!t.nav.path) return "New tab";
   return extOf(t.nav.path) === "md" ? baseName(t.nav.path) : fileName(t.nav.path);
 }
 
@@ -95,7 +111,7 @@ async function loadNav(tab: Tab, nav: Nav) {
   tab.mode = kind === "markdown" ? settings.defaultMode : "read";
 }
 
-/** Abre um destino na aba atual (com histórico) ou numa nova. */
+/** Opens a destination in the current tab (with history) or in a new one. */
 async function navigate(nav: Nav, opts: { newTab?: boolean; push?: boolean } = {}) {
   const { newTab = false, push = true } = opts;
   if (!newTab) {
@@ -145,7 +161,7 @@ async function goHistory(dir: "back" | "fwd") {
   activate(active, true);
 }
 
-/** Copia o estado do editor para a aba, só se for ela que está no editor. */
+/** Copies the editor state into the tab, only when that tab is the one in the editor. */
 function pullFromEditor(tab: Tab) {
   if (tab === editorOwner && tab.state) tab.state = editor.state;
 }
@@ -162,6 +178,7 @@ function activate(tab: Tab, fresh = false) {
   renderView(fresh);
   void tree.setActive(tab.nav.path);
   saveWorkspace();
+  learnActive();
 }
 
 async function closeTab(tab: Tab) {
@@ -187,7 +204,7 @@ function renderTabs() {
       el.className = `workspace-tab-header${t === active ? " is-active" : ""}`;
       el.innerHTML = `<div class="workspace-tab-header-inner">${t.nav.special === "graph" ? icon("graph", "tab-icon") : ""}<div class="workspace-tab-header-inner-title"></div><div class="workspace-tab-header-status">${
         isDirty(t) ? '<span class="dirty-dot"></span>' : ""
-      }</div><div class="workspace-tab-header-inner-close-button" title="Fechar (⌘W)">${icon("x")}</div></div>`;
+      }</div><div class="workspace-tab-header-inner-close-button" title="Close (⌘W)">${icon("x")}</div></div>`;
       (el.querySelector(".workspace-tab-header-inner-title") as HTMLElement).textContent = tabTitle(t);
       el.title = t.nav.path ?? tabTitle(t);
       el.onmousedown = (e) => {
@@ -208,7 +225,7 @@ function renderTabs() {
   getCurrentWindow().setTitle(vault.root ? `${title} - ${fileName(vault.root)} - folha` : `${title} - folha`);
 }
 
-// ---------- Conteúdo da aba ----------
+// ---------- Tab content ----------
 
 function inlineTitle(tab: Tab): HTMLElement {
   const el = document.createElement("div");
@@ -243,6 +260,7 @@ function inlineTitle(tab: Tab): HTMLElement {
 function renderView(fresh = false) {
   viewAbort?.abort();
   viewAbort = new AbortController();
+  dock.unmount();
   const signal = viewAbort.signal;
   const tab = active;
   content.replaceChildren();
@@ -254,7 +272,7 @@ function renderView(fresh = false) {
   const toggle = $("mode-toggle");
   toggle.hidden = !isText(tab.kind);
   toggle.innerHTML = icon(tab.mode === "edit" ? "book" : "pencil");
-  toggle.title = tab.mode === "edit" ? "Ver como leitura (⌘E)" : "Editar (⌘E)";
+  toggle.title = tab.mode === "edit" ? "Read (⌘E)" : "Edit (⌘E)";
   $("more").hidden = !tab.nav.path;
 
   if (tab.nav.special === "graph") {
@@ -266,10 +284,10 @@ function renderView(fresh = false) {
     const view = document.createElement("div");
     view.className = `markdown-source-view${tab.kind === "markdown" ? "" : " is-code"}`;
     const sizer = document.createElement("div");
-    sizer.className = "markdown-sizer";
+    sizer.className = "markdown-sizer paper";
     if (tab.kind === "markdown") sizer.append(inlineTitle(tab));
     sizer.append(editorHost);
-    view.append(sizer);
+    view.append(paperRow(tab, sizer));
     content.append(view);
     if (tab.state) {
       editor.setState(tab.state);
@@ -280,9 +298,9 @@ function renderView(fresh = false) {
     const view = document.createElement("div");
     view.className = "markdown-reading-view";
     const sizer = document.createElement("div");
-    sizer.className = "markdown-sizer";
+    sizer.className = "markdown-sizer paper";
     sizer.append(inlineTitle(tab), renderMarkdown(textOf(tab), tab.nav.path));
-    view.append(sizer);
+    view.append(paperRow(tab, sizer));
     content.append(view);
   } else if (tab.kind === "canvas") {
     content.classList.add("is-canvas");
@@ -291,7 +309,7 @@ function renderView(fresh = false) {
     renderBase(content, textOf(tab), tab.nav.path, (p, n) => void openPath(p, n));
   } else if (tab.kind === "pdf") {
     const path = tab.nav.path;
-    // pdf.js é grande: só carrega quando um PDF abre.
+    // pdf.js is large: it loads only when a PDF opens.
     void import("./views/pdf").then((m) => {
       if (!signal.aborted) void m.renderPdf(content, path, signal);
     });
@@ -301,7 +319,16 @@ function renderView(fresh = false) {
   if (!fresh) requestAnimationFrame(() => (content.scrollTop = tab.scroll));
   else content.scrollTop = 0;
   renderStatus();
-  renderRight();
+  renderLearn();
+}
+
+/** The sheet on the desk, with the column where windows dock to its right edge. */
+function paperRow(tab: Tab, sheet: HTMLElement): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "paper-row";
+  row.append(sheet);
+  if (tab.kind === "markdown" && tab.nav.path) dock.mount(row, sheet, tab.nav.path);
+  return row;
 }
 
 function renderBreadcrumb(tab: Tab) {
@@ -326,13 +353,13 @@ function renderEmpty() {
   wrap.className = "empty-state";
   const actions: [string, string, () => void][] = vault.root
     ? [
-        ["Criar nota", "⌘N", () => void newNote()],
-        ["Ir para arquivo", "⌘O", () => switcher()],
-        ["Ver o grafo", "⌘G", () => void navigate({ path: null, special: "graph" })],
-        ["Fechar", "⌘W", () => void closeTab(active)],
+        ["Create a note", "⌘N", () => void newNote()],
+        ["Go to a file", "⌘O", () => switcher()],
+        ["See the graph", "⌘G", () => void navigate({ path: null, special: "graph" })],
+        ["Close", "⌘W", () => void closeTab(active)],
       ]
-    : [["Abrir pasta como cofre", "⌘⇧O", () => void openVaultDialog()]];
-  wrap.innerHTML = `<div class="empty-state-container"><div class="empty-state-title">${vault.root ? "Nenhum arquivo aberto" : "Nenhum cofre aberto"}</div><div class="empty-state-action-list"></div></div>`;
+    : [["Open a folder as vault", "⌘⇧O", () => void openVaultDialog()]];
+  wrap.innerHTML = `<div class="empty-state-container"><div class="empty-state-title">${vault.root ? "No file open" : "No vault open"}</div><div class="empty-state-action-list"></div></div>`;
   const list = wrap.querySelector(".empty-state-action-list") as HTMLElement;
   for (const [label, key, run] of actions) {
     const a = document.createElement("div");
@@ -348,6 +375,17 @@ function renderStatus() {
   const bar = $("status");
   bar.replaceChildren();
   const tab = active;
+  if (learnStatus.busy || learnStatus.error) {
+    const s = document.createElement("div");
+    s.className = `status-bar-item learn-status${learnStatus.error && !learnStatus.busy ? " is-error" : ""}`;
+    s.textContent = learnStatus.busy ? `${learnStatus.busy}...` : "AI error";
+    if (learnStatus.error && !learnStatus.busy) {
+      const err = learnStatus.error;
+      s.title = err;
+      s.onclick = () => void message(err, { title: "folha", kind: "error" });
+    }
+    bar.append(s);
+  }
   if (tab.kind !== "markdown" || !tab.nav.path) return;
   const text = textOf(tab);
   const words = (text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) ?? []).length;
@@ -355,77 +393,158 @@ function renderStatus() {
   const back = rel ? backlinksOf(rel).length : 0;
   const item = (s: string) => Object.assign(document.createElement("div"), { className: "status-bar-item", textContent: s });
   bar.append(
-    item(`${back} ${back === 1 ? "link de entrada" : "links de entrada"}`),
-    item(`${words} ${words === 1 ? "palavra" : "palavras"}`),
-    item(`${text.length} caracteres`),
+    item(`${back} ${back === 1 ? "backlink" : "backlinks"}`),
+    item(`${words} ${words === 1 ? "word" : "words"}`),
+    item(`${text.length} characters`),
   );
 }
 
-// ---------- Painel direito ----------
+// ---------- Learning: windows on the sheet, the belt, the pill, the sidebar pane ----------
 
-let rightPane: "outline" | "backlinks" | "graph" = "outline";
-let rightAbort: AbortController | null = null;
+const dock = createDock(locate);
+let stateCache = new Map<string, string>();
 
-function renderRight() {
-  const right = $("right");
-  if (right.hidden) return;
-  for (const b of right.querySelectorAll<HTMLElement>("[data-right]")) b.classList.toggle("is-active", b.dataset.right === rightPane);
-  const box = $("right-content");
-  rightAbort?.abort();
-  rightAbort = new AbortController();
-  box.replaceChildren();
-  box.classList.toggle("is-graph", rightPane === "graph");
-  const title = document.createElement("div");
-  title.className = "side-dock-title";
-  box.append(title);
+/** Where a passage of the open note is on screen, in the editor or in the reading view. */
+function locate(phrase: string): DOMRect | null {
   const tab = active;
-  if (rightPane === "graph") {
-    title.textContent = "Grafo local";
-    const rel = tab.kind === "markdown" && tab.nav.path ? relTo(vault.root, tab.nav.path) : null;
-    if (!rel) {
-      box.append(Object.assign(document.createElement("div"), { className: "pane-empty", textContent: "Abra uma nota do cofre." }));
-      return;
+  if (tab === editorOwner && tab.mode === "edit") {
+    const v = editor.view;
+    const doc = v.state.doc.toString();
+    const at = doc.indexOf(phrase);
+    if (at < 0) return null;
+    const start = v.coordsAtPos(at, 1);
+    const end = v.coordsAtPos(Math.min(at + phrase.length, doc.length), -1);
+    if (start && end) {
+      const right = end.top > start.top + 2 ? v.contentDOM.getBoundingClientRect().right : end.right;
+      return new DOMRect(start.left, start.top, Math.max(right - start.left, 4), start.bottom - start.top);
     }
-    const holder = document.createElement("div");
-    holder.className = "local-graph";
-    box.append(holder);
-    renderGraph(holder, (p, n) => void openPath(p, n), rightAbort.signal, { center: rel });
-  } else if (rightPane === "outline") {
-    title.textContent = "Estrutura";
-    const hs = tab.kind === "markdown" ? headingsOf(textOf(tab)) : [];
-    if (!hs.length) box.append(Object.assign(document.createElement("div"), { className: "pane-empty", textContent: "Sem títulos." }));
-    const seen = new Map<string, number>();
-    for (const h of hs) {
-      const n = seen.get(h.text) ?? 0;
-      seen.set(h.text, n + 1);
-      const el = document.createElement("div");
-      el.className = "tree-item outline-item";
-      el.style.setProperty("--depth", String(h.level - 1));
-      el.textContent = h.text;
-      el.onclick = () => {
-        if (tab.mode === "edit") editor.goToLine(h.line);
-        else [...content.querySelectorAll<HTMLElement>("[data-heading]")].filter((x) => x.dataset.heading === h.text)[n]?.scrollIntoView({ block: "start" });
-      };
-      box.append(el);
+    const block = v.lineBlockAt(at);
+    const left = v.contentDOM.getBoundingClientRect().left;
+    return new DOMRect(left, v.documentTop + block.top, 60, Math.min(block.height, 24));
+  }
+  const root = content.querySelector(".markdown-reading-view .markdown-rendered");
+  if (!root) return null;
+  const plain = phrase.replace(/\[\[([^\]|]*\|)?|\]\]|[*_`]/g, "");
+  for (const needle of [phrase, plain, plain.slice(0, 24)]) {
+    if (needle.length < 3) continue;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const at = (n.textContent ?? "").indexOf(needle);
+      if (at < 0) continue;
+      const r = document.createRange();
+      r.setStart(n, at);
+      r.setEnd(n, at + needle.length);
+      const rects = r.getClientRects();
+      const first = rects[0];
+      const last = rects[rects.length - 1];
+      if (!first || !last) continue;
+      return new DOMRect(first.left, first.top, Math.max((last.top > first.top + 2 ? first.right : last.right) - first.left, 4), first.height);
     }
+  }
+  return null;
+}
+
+const activeRel = () => (active.kind === "markdown" && active.nav.path ? relTo(vault.root, active.nav.path) : null);
+
+function replaceInNote(from: number, to: number, insert: string, focusEnd = false) {
+  const tab = active;
+  if (!tab.state) return;
+  if (tab === editorOwner) {
+    editor.view.dispatch({ changes: { from, to, insert }, ...(focusEnd ? { selection: { anchor: from + insert.length }, scrollIntoView: true } : {}) });
+    if (focusEnd) editor.focus();
   } else {
-    title.textContent = "Links de entrada";
-    const rel = tab.nav.path ? relTo(vault.root, tab.nav.path) : null;
-    const list = rel ? backlinksOf(rel) : [];
-    if (!list.length) box.append(Object.assign(document.createElement("div"), { className: "pane-empty", textContent: "Nenhuma nota aponta para esta." }));
-    for (const f of list) {
-      const el = document.createElement("div");
-      el.className = "tree-item";
-      el.innerHTML = '<span class="tree-item-inner"></span><span class="tree-item-folder"></span>';
-      (el.firstElementChild as HTMLElement).textContent = f.basename;
-      (el.lastElementChild as HTMLElement).textContent = f.folder;
-      el.onclick = (e) => void openPath(f.path, e.metaKey || e.ctrlKey);
-      box.append(el);
-    }
+    tab.state = tab.state.update({ changes: { from, to, insert } }).state;
+    void save(tab).then(() => renderView());
   }
 }
 
-// ---------- Salvar (automático, como no Obsidian) ----------
+const learnActions: LearnActions = {
+  openConcept: (c, newTab) => {
+    if (c.note) return void openPath(c.note.path, newTab);
+    const dir = active.nav.path ? parentDir(active.nav.path) : vault.root;
+    void newNote(dir, c.name.replace(/[\\/:]/g, "-"));
+  },
+  replace: (phrase, text) => {
+    const at = textOf(active).indexOf(phrase);
+    if (at >= 0) replaceInNote(at, at + phrase.length, text);
+  },
+  append: (text) => {
+    const doc = textOf(active);
+    const insert = `${doc.endsWith("\n") || !doc ? "" : "\n"}\n${text}`;
+    replaceInNote(doc.length, doc.length, insert, true);
+  },
+  openSettings: () => openSettings(refreshAll, settingsActions, "ai"),
+  hideMap: () => toggleMap(false),
+};
+
+const settingsActions = { testAi, learnVault };
+const showSettings = (start?: Section) => openSettings(refreshAll, settingsActions, start);
+
+function toggleMap(on = !settings.showMap) {
+  settings.showMap = on;
+  saveSettings();
+  if (on) dock.reopen("map");
+  renderLearn();
+}
+
+let treeTimer = 0;
+function renderLearn() {
+  const tab = active;
+  const rel = activeRel();
+  const eco = currentEcosystem(rel);
+  const pill = $("eco-pill");
+  pill.hidden = !eco;
+  if (eco) {
+    const v = ecosystemView(eco, rel);
+    pill.innerHTML = '<span class="eco-pill-dot"></span><span class="eco-pill-name"></span><span class="eco-pill-level"></span>';
+    (pill.querySelector(".eco-pill-name") as HTMLElement).textContent = v.name;
+    (pill.querySelector(".eco-pill-level") as HTMLElement).textContent = `Level ${v.level}`;
+    pill.title = `${v.mastered} of ${v.total} concepts mastered`;
+  }
+  if (!$("pane-ecosystem").hidden) renderEcosystemPane($("pane-ecosystem"), rel, learnActions);
+  $("belt-map").classList.toggle("is-active", settings.showMap);
+  const review = $("belt-review") as HTMLButtonElement;
+  review.disabled = tab.kind !== "markdown" || !tab.nav.path;
+  review.classList.toggle("is-busy", !!rel && reviewing(rel));
+
+  const next = noteStates(rel);
+  const changed = next.size !== stateCache.size || [...next].some(([k, v]) => stateCache.get(k) !== v);
+  stateCache = next;
+  if (changed) {
+    clearTimeout(treeTimer);
+    treeTimer = window.setTimeout(() => void tree.refresh(), 300);
+  }
+
+  if (tab.kind !== "markdown" || !tab.nav.path) return;
+  const text = textOf(tab);
+  const wins = noteWindows(rel, text, learnActions);
+  dock.set(wins);
+  if (tab === editorOwner && tab.mode === "edit") editor.setMarks(marksFor(text, wins));
+}
+
+function reviewNote() {
+  const rel = activeRel();
+  if (!rel) return;
+  if (settings.ai.provider === "off") return showSettings("ai");
+  void flushSave(active).then(() => {
+    requestReview(rel, textOf(active));
+    renderLearn();
+  });
+}
+
+/** Reads the open note when it changed since it was last read. */
+function learnActive(front = true) {
+  const rel = activeRel();
+  const f = rel ? vault.byRel.get(rel) : undefined;
+  if (f && learningOn()) learnNote(f, front);
+}
+
+onKnowledgeChange(() => {
+  renderLearn();
+  renderStatus();
+});
+
+// ---------- Saving (automatic, as in Obsidian) ----------
 
 function onEdit() {
   const tab = editorOwner;
@@ -440,7 +559,11 @@ function onEdit() {
   }, 700);
   renderTabs();
   renderStatus();
+  dock.relayout();
+  clearTimeout(learnTimer);
+  learnTimer = window.setTimeout(renderLearn, 600);
 }
+let learnTimer = 0;
 
 async function save(tab: Tab) {
   if (!tab.nav.path || !tab.state || !isText(tab.kind)) return;
@@ -453,6 +576,7 @@ async function save(tab: Tab) {
     tab.loadedAt = Date.now();
     updateNote(tab.nav.path, text);
     renderTabs();
+    if (tab === active) learnActive(false);
   } catch (e) {
     await message(String(e), { title: "folha", kind: "error" });
   }
@@ -473,7 +597,7 @@ function toggleMode() {
   renderView(active.mode === "edit");
 }
 
-// ---------- Arquivos: criar, renomear ----------
+// ---------- Files: create, rename ----------
 
 async function uniquePath(dir: string, base: string, ext: string) {
   for (let i = 0; ; i++) {
@@ -484,7 +608,7 @@ async function uniquePath(dir: string, base: string, ext: string) {
 
 async function newNote(dir = vault.root, name?: string) {
   if (!dir) return openVaultDialog();
-  const path = name ? joinPath(dir, `${name}.md`) : await uniquePath(dir, "Sem título", "md");
+  const path = name ? joinPath(dir, `${name}.md`) : await uniquePath(dir, "Untitled", "md");
   if (!(await invoke<boolean>("exists", { path }))) await invoke("create_file", { path, contents: "" });
   await loadVault(vault.root);
   await tree.refresh();
@@ -492,7 +616,7 @@ async function newNote(dir = vault.root, name?: string) {
   active.mode = "edit";
   renderView(true);
   if (!name) {
-    // Como no Obsidian: a nota nova abre com o título selecionado para renomear.
+    // As in Obsidian: a new note opens with its title selected, ready to rename.
     const t = content.querySelector<HTMLElement>(".inline-title");
     if (t) {
       t.focus();
@@ -506,14 +630,14 @@ async function newNote(dir = vault.root, name?: string) {
 
 async function newFolder(dir = vault.root) {
   if (!dir) return;
-  const name = await promptText("Nova pasta", "", "Nome da pasta");
+  const name = await promptText("New folder", "", "Folder name");
   if (!name) return;
   await invoke("create_dir", { path: joinPath(dir, name) });
   await tree.refresh();
 }
 
 async function renamePath(from: string, newBase: string) {
-  if (/[\\/:]/.test(newBase)) throw new Error("O nome não pode ter / \\ ou :");
+  if (/[\\/:]/.test(newBase)) throw new Error("The name cannot have / \\ or :");
   const ext = kindOf(from) ? extOf(from) : "";
   const to = joinPath(parentDir(from), ext ? `${newBase}.${ext}` : newBase);
   if (to === from) return;
@@ -541,33 +665,37 @@ async function dailyNote() {
   await newNote(vault.root, name);
 }
 
-// ---------- Cofre ----------
+// ---------- Vault ----------
 
 const tree = createTree($("tree"), {
   open: (p, n) => void openPath(p, n),
   context: (e, path, isDir) => {
-    const reveal = { label: isMac ? "Mostrar no Finder" : "Mostrar na pasta", run: () => void revealItemInDir(path) };
+    const reveal = { label: isMac ? "Reveal in Finder" : "Show in folder", run: () => void revealItemInDir(path) };
     const items = isDir
       ? [
-          { label: "Nova nota", run: () => void newNote(path) },
-          { label: "Nova pasta", run: () => void newFolder(path) },
+          { label: "New note", run: () => void newNote(path) },
+          { label: "New folder", run: () => void newFolder(path) },
           "separator" as const,
-          { label: "Renomear...", run: () => void askRename(path) },
+          { label: "Rename...", run: () => void askRename(path) },
           reveal,
         ]
       : [
-          { label: "Abrir em nova aba", run: () => void openPath(path, true) },
+          { label: "Open in new tab", run: () => void openPath(path, true) },
           "separator" as const,
-          { label: "Renomear...", run: () => void askRename(path) },
-          { label: "Copiar caminho", run: () => void navigator.clipboard.writeText(path) },
+          { label: "Rename...", run: () => void askRename(path) },
+          { label: "Copy path", run: () => void navigator.clipboard.writeText(path) },
           reveal,
         ];
     showMenu(e.clientX, e.clientY, items);
   },
+  state: (path) => {
+    const rel = relTo(vault.root, path);
+    return rel ? stateCache.get(rel) : undefined;
+  },
 });
 
 async function askRename(path: string) {
-  const name = await promptText("Renomear", kindOf(path) ? baseName(path) : fileName(path));
+  const name = await promptText("Rename", kindOf(path) ? baseName(path) : fileName(path));
   if (!name) return;
   try {
     await renamePath(path, name);
@@ -585,9 +713,9 @@ async function setRoot(dir: string | null) {
   settings.root = dir;
   saveSettings();
   if (dir) localStorage.setItem("folha.recent", JSON.stringify([dir, ...recentVaults().filter((r) => r !== dir)].slice(0, 6)));
-  $("vault-name").textContent = dir ? fileName(dir) : "Sem cofre";
+  $("vault-name").textContent = dir ? fileName(dir) : "No vault";
   $("tree-empty").hidden = dir !== null;
-  await Promise.all([tree.setRoot(dir), loadVault(dir)]);
+  await Promise.all([tree.setRoot(dir), loadVault(dir), loadKnowledge(dir)]);
 }
 
 async function openVaultDialog() {
@@ -599,35 +727,32 @@ async function openVaultDialog() {
 }
 
 async function openFileDialog() {
-  const p = await open({ multiple: false, filters: [{ name: "Arquivos do Obsidian", extensions: ALL_EXT }] });
+  const p = await open({ multiple: false, filters: [{ name: "Obsidian files", extensions: ALL_EXT }] });
   if (typeof p === "string") await openPath(p);
 }
 
 onVaultChange(() => {
   renderStatus();
-  renderRight();
+  renderLearn();
   search.refresh();
 });
 
-// ---------- Barras laterais ----------
+// ---------- Sidebar ----------
 
 function setLeft(openIt: boolean) {
   settings.leftOpen = openIt;
   saveSettings();
   document.body.classList.toggle("is-left-sidedock-collapsed", !openIt);
 }
-function setRight(openIt: boolean) {
-  settings.rightOpen = openIt;
-  saveSettings();
-  $("right").hidden = !openIt;
-  renderRight();
-}
-function showPane(name: "files" | "search") {
+type PaneName = "files" | "ecosystem" | "search";
+function showPane(name: PaneName) {
   setLeft(true);
   $("pane-files").hidden = name !== "files";
+  $("pane-ecosystem").hidden = name !== "ecosystem";
   $("pane-search").hidden = name !== "search";
   for (const b of document.querySelectorAll<HTMLElement>("[data-pane]")) b.classList.toggle("is-active", b.dataset.pane === name);
   if (name === "search") search.focus();
+  if (name === "ecosystem") renderEcosystemPane($("pane-ecosystem"), activeRel(), learnActions);
 }
 
 const search = createSearch($("pane-search"), (p, n) => void openPath(p, n));
@@ -648,7 +773,7 @@ $("left-resize").addEventListener("pointerdown", (e) => {
   window.addEventListener("pointerup", up, { once: true });
 });
 
-// ---------- Botões ----------
+// ---------- Buttons ----------
 
 const switcher = () => {
   if (!vault.root) return void openVaultDialog();
@@ -657,33 +782,37 @@ const switcher = () => {
 const onClick = (id: string, fn: (e: MouseEvent) => void) => $(id).addEventListener("click", fn);
 
 onClick("toggle-left", () => setLeft(!settings.leftOpen));
-onClick("toggle-right", () => setRight(!settings.rightOpen));
 onClick("new-tab", () => {
   stash();
   const t = makeTab();
   tabs.splice(tabs.indexOf(active) + 1, 0, t);
   activate(t);
 });
-onClick("ribbon-switcher", switcher);
-onClick("ribbon-graph", () => void navigate({ path: null, special: "graph" }));
-onClick("ribbon-daily", () => void dailyNote());
-onClick("ribbon-open", () => void openFileDialog());
+onClick("belt-new", () => void newNote());
+onClick("belt-open", switcher);
+onClick("belt-map", () => toggleMap());
+onClick("belt-graph", () => void navigate({ path: null, special: "graph" }));
+onClick("belt-review", reviewNote);
+onClick("eco-pill", () => showPane("ecosystem"));
+onClick("daily", () => void dailyNote());
 onClick("new-note", () => void newNote());
 onClick("new-folder", () => void newFolder());
 onClick("sort", () => void tree.toggleSort());
 onClick("collapse", () => void tree.collapseAll());
 onClick("open-vault", () => void openVaultDialog());
-onClick("help", () => openSettings(refreshAll, "atalhos"));
-onClick("open-settings", () => openSettings(refreshAll));
+onClick("help", () => showSettings("shortcuts"));
+onClick("open-settings", () => showSettings());
 onClick("nav-back", () => void goHistory("back"));
 onClick("nav-forward", () => void goHistory("fwd"));
 onClick("mode-toggle", toggleMode);
 onClick("vault-switch", (e) => {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   const others = recentVaults().filter((v) => v !== vault.root);
-  showMenu(r.left, r.top - 8 - 30 * (others.length + 1), [
+  showMenu(r.left, r.top - 8 - 30 * (others.length + 3), [
     ...others.map((v) => ({ label: fileName(v), run: () => void setRoot(v).then(() => renderView()) })),
-    { label: "Abrir pasta como cofre...", run: () => void openVaultDialog() },
+    "separator" as const,
+    { label: "Open folder as vault...", run: () => void openVaultDialog() },
+    { label: "Open a file...", run: () => void openFileDialog() },
   ]);
 });
 onClick("more", (e) => {
@@ -691,23 +820,18 @@ onClick("more", (e) => {
   if (!path) return;
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   showMenu(r.right - 220, r.bottom + 4, [
-    ...(isText(active.kind) ? [{ label: active.mode === "edit" ? "Ver como leitura" : "Editar", run: toggleMode }] : []),
-    { label: "Renomear...", run: () => void askRename(path) },
-    { label: "Copiar caminho", run: () => void navigator.clipboard.writeText(path) },
-    { label: isMac ? "Mostrar no Finder" : "Mostrar na pasta", run: () => void revealItemInDir(path) },
+    ...(isText(active.kind) ? [{ label: active.mode === "edit" ? "Read" : "Edit", run: toggleMode }] : []),
+    { label: "Rename...", run: () => void askRename(path) },
+    { label: "Copy path", run: () => void navigator.clipboard.writeText(path) },
+    { label: isMac ? "Reveal in Finder" : "Show in folder", run: () => void revealItemInDir(path) },
     "separator",
-    { label: "Fechar aba", run: () => void closeTab(active) },
+    { label: "Close tab", run: () => void closeTab(active) },
   ]);
 });
-for (const b of document.querySelectorAll<HTMLElement>("[data-pane]")) b.onclick = () => showPane(b.dataset.pane as "files" | "search");
-for (const b of document.querySelectorAll<HTMLElement>("[data-right]"))
-  b.onclick = () => {
-    rightPane = b.dataset.right as typeof rightPane;
-    renderRight();
-  };
+for (const b of document.querySelectorAll<HTMLElement>("[data-pane]")) b.onclick = () => showPane(b.dataset.pane as PaneName);
 $("tree-filter").addEventListener("input", (e) => void tree.setFilter((e.target as HTMLInputElement).value));
 
-// Links dentro das notas, canvas e bases.
+// Links inside notes, canvases and bases.
 content.addEventListener("click", (e) => {
   const a = (e.target as HTMLElement).closest("a");
   if (!a) return;
@@ -732,7 +856,7 @@ content.addEventListener("click", (e) => {
   } else if (href.startsWith("#")) e.preventDefault();
 });
 
-// ---------- Atalhos ----------
+// ---------- Shortcuts ----------
 
 window.addEventListener(
   "keydown",
@@ -761,7 +885,9 @@ window.addEventListener(
     else if (key === "s") run(() => flushSave(active));
     else if (key === "e") run(toggleMode);
     else if (key === "g") run(() => navigate({ path: null, special: "graph" }));
-    else if (key === ",") run(() => openSettings(refreshAll));
+    else if (key === "m" && e.shiftKey) run(() => toggleMap());
+    else if (key === "r" && e.shiftKey) run(reviewNote);
+    else if (key === ",") run(() => showSettings());
   },
   true,
 );
@@ -771,7 +897,7 @@ function refreshAll() {
   renderView();
 }
 
-// ---------- Janela ----------
+// ---------- Window ----------
 
 getCurrentWebview().onDragDropEvent((event) => {
   if (event.payload.type !== "drop") return;
@@ -783,7 +909,7 @@ getCurrentWindow().onCloseRequested(async () => {
   for (const t of tabs) await flushSave(t);
 });
 
-// Voltar ao app relê o cofre: notas mudadas por fora aparecem sem reabrir.
+// Coming back to the app reloads the vault: notes changed elsewhere show up without reopening.
 let focusTimer = 0;
 window.addEventListener("focus", () => {
   clearTimeout(focusTimer);
@@ -820,7 +946,7 @@ async function restoreWorkspace() {
       await loadNav(t, nav);
       restored.push(t);
     } catch {
-      // Arquivo que não abre mais fica de fora.
+      // A file that no longer opens is left out.
     }
   }
   if (!restored.length) return;
@@ -828,16 +954,15 @@ async function restoreWorkspace() {
   active = restored[Math.min(Math.max(data.active, 0), restored.length - 1)] as Tab;
 }
 
-// ---------- Início ----------
+// ---------- Start ----------
 
 applyAppearance();
 setLeft(settings.leftOpen);
-$("right").hidden = !settings.rightOpen;
 showPane("files");
 await setRoot(settings.root);
 await restoreWorkspace();
 const initial = await invoke<string | null>("initial_file");
-// O arquivo da linha de comando reaproveita a aba se ele já estava aberto, em vez de duplicar.
+// The file from the command line reuses its tab when it was already open, instead of duplicating it.
 const reopened = initial ? tabs.find((t) => t.nav.path === initial) : undefined;
 if (reopened) activate(reopened, true);
 else if (initial) await openPath(initial, !!active.nav.path);

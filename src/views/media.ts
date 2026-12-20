@@ -1,7 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Kind } from "../kinds";
 
-/** Imagem, áudio e vídeo pelo protocolo de arquivos do Tauri. */
+/** Image, audio and video through Tauri's file protocol. */
 export function renderMedia(container: HTMLElement, path: string, kind: Kind) {
   const wrap = document.createElement("div");
   wrap.className = `media-view media-${kind}`;

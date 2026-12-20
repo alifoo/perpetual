@@ -18,7 +18,7 @@ const relOf = (path: string | null) => {
   return p.startsWith(`${r}/`) ? p.slice(r.length + 1) : null;
 };
 
-/** Troca ![[embed]] e [[link]] por HTML antes do marked, fora dos blocos de código. */
+/** Turns ![[embed]] and [[link]] into HTML before marked, outside code blocks. */
 function wikilinks(md: string, ctx: Ctx): string {
   const parts = md.split(/(```[\s\S]*?```|`[^`\n]*`)/g);
   return parts
@@ -81,7 +81,7 @@ function renderHtml(text: string, ctx: Ctx): string {
 
 const CALLOUT = /^\[!([\w-]+)\]([+-]?)\s*(.*)$/;
 
-/** Markdown do Obsidian em HTML seguro, já ligado aos arquivos do cofre. */
+/** Obsidian Markdown as safe HTML, already wired to the vault's files. */
 export function renderMarkdown(text: string, path: string | null): HTMLElement {
   const el = document.createElement("div");
   el.className = "markdown-rendered";
@@ -91,7 +91,7 @@ export function renderMarkdown(text: string, path: string | null): HTMLElement {
   });
   const dir = path ? parentDir(path) : null;
 
-  // Arquivos locais só ganham o endereço do protocolo de arquivos depois da limpeza.
+  // Local files only get the file protocol address after sanitizing.
   for (const node of el.querySelectorAll<HTMLElement>("[data-asset]")) {
     const p = node.dataset.asset ?? "";
     node.setAttribute("src", convertFileSrc(p));
@@ -110,7 +110,7 @@ export function renderMarkdown(text: string, path: string | null): HTMLElement {
       img.src = convertFileSrc(viaVault?.path ?? joinPath(dir, rel));
     }
   }
-  // Links markdown para outra nota do cofre viram links internos.
+  // Markdown links to another vault note become internal links.
   for (const a of el.querySelectorAll<HTMLAnchorElement>("a:not(.internal-link)")) {
     const href = a.getAttribute("href") ?? "";
     if (href && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith("#")) {
@@ -122,7 +122,7 @@ export function renderMarkdown(text: string, path: string | null): HTMLElement {
       }
     } else if (/^https?:/i.test(href)) a.classList.add("external-link");
   }
-  // Callouts: > [!tipo] Título
+  // Callouts: > [!type] Title
   for (const bq of el.querySelectorAll("blockquote")) {
     const first = bq.firstElementChild;
     if (!first || first.tagName !== "P") continue;
@@ -145,24 +145,9 @@ export function renderMarkdown(text: string, path: string | null): HTMLElement {
     title.addEventListener("click", () => callout.classList.toggle("is-collapsed"));
     bq.replaceWith(callout);
   }
-  // Títulos ganham âncora para a Estrutura e para [[nota#título]].
+  // Headings get an anchor for Outline and for [[note#heading]].
   for (const h of el.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")) {
     h.dataset.heading = h.textContent ?? "";
   }
   return el;
-}
-
-/** Títulos de uma nota, para o painel de Estrutura. */
-export function headingsOf(text: string): { level: number; text: string; line: number }[] {
-  const out: { level: number; text: string; line: number }[] = [];
-  const { body, raw } = splitFrontmatter(text);
-  const offset = raw == null ? 0 : text.slice(0, text.length - body.length).split("\n").length - 1;
-  let fence = false;
-  body.split("\n").forEach((line, i) => {
-    if (/^```/.test(line)) fence = !fence;
-    if (fence) return;
-    const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
-    if (m) out.push({ level: (m[1] ?? "#").length, text: m[2] ?? "", line: i + offset });
-  });
-  return out;
 }

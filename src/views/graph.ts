@@ -13,7 +13,7 @@ import { icon } from "../icons";
 import { kindOf } from "../kinds";
 import { resolveLink, vault, type VaultFile } from "../vault";
 
-/** As mesmas opções do grafo do Obsidian, com os mesmos intervalos. */
+/** The same graph options as Obsidian, with the same ranges. */
 type GraphSettings = {
   search: string;
   tags: boolean;
@@ -59,7 +59,7 @@ type NodeKind = "note" | "attachment" | "tag" | "unresolved";
 type GNode = SimulationNodeDatum & { id: string; label: string; kind: NodeKind; file: VaultFile | null; degree: number; r: number };
 type GLink = SimulationLinkDatum<GNode> & { source: GNode; target: GNode };
 
-/** Posições guardadas entre aberturas, para o grafo não recomeçar do zero. */
+/** Positions kept between openings, so the graph doesn't restart from scratch. */
 const positions = new Map<string, { x: number; y: number }>();
 const globalCamera = { x: 0, y: 0, k: 1, set: false, root: null as string | null };
 
@@ -107,7 +107,7 @@ function buildModel(s: GraphSettings, center: string | null) {
   let links = [...edges.values()];
 
   if (center) {
-    // Grafo local: só o que está a até `depth` passos da nota aberta.
+    // Local graph: only what is within `depth` steps of the open note.
     const adj = new Map<GNode, GNode[]>();
     for (const l of links) {
       adj.set(l.source, [...(adj.get(l.source) ?? []), l.target]);
@@ -217,11 +217,11 @@ export function renderGraph(
       model.center.fx = 0;
       model.center.fy = 0;
     }
-    // Contado antes de criar a simulação: o d3 dá posição inicial a todo ponto que não tem.
+    // Counted before creating the simulation: d3 gives an initial position to every node without one.
     const fresh = model.nodes.filter((n) => n.x === undefined).length;
     sim = forceSimulation(model.nodes).stop();
     applyForces();
-    // Assenta o grafo antes do primeiro desenho, para ele não nascer embolado no centro.
+    // Settles the graph before the first draw, so it doesn't start tangled in the center.
     if (fresh > model.nodes.length / 3) sim.tick(model.nodes.length > 1500 ? 60 : 300);
     sim.alpha(fresh ? 0.3 : 0.08).on("tick", draw).restart();
   }
@@ -234,7 +234,7 @@ export function renderGraph(
     draw();
   }
 
-  /** Enquadra todas as notas na tela, com folga. */
+  /** Fits all notes on screen, with some margin. */
   function fit() {
     if (!model.nodes.length || !W) return;
     let x0 = Infinity;
@@ -247,7 +247,7 @@ export function renderGraph(
       x1 = Math.max(x1, (n.x ?? 0) + n.r);
       y1 = Math.max(y1, (n.y ?? 0) + n.r);
     }
-    // Folga para os nomes embaixo e dos lados dos pontos da borda.
+    // Margin for the labels below and beside the edge nodes.
     const pad = Math.min(local ? 90 : 200, W * 0.22);
     const k = Math.min(local ? 1.4 : 1.2, Math.max(0.05, Math.min((W - pad) / Math.max(1, x1 - x0), (H - pad) / Math.max(1, y1 - y0))));
     camera.k = k;
@@ -263,7 +263,7 @@ export function renderGraph(
       ctx.fillStyle = C.faint;
       ctx.font = `13px ${C.font}`;
       ctx.textAlign = "center";
-      ctx.fillText(local ? "Sem links nesta nota." : "Nenhuma nota com esses filtros.", W / 2, H / 2);
+      ctx.fillText(local ? "No links in this note." : "No notes match these filters.", W / 2, H / 2);
       return;
     }
     ctx.translate(camera.x, camera.y);
@@ -302,9 +302,9 @@ export function renderGraph(
       }
     }
 
-    // Pontos: a forma diz o tipo (nota cheia, tag vazada, anexo quadrado, link sem arquivo cinza).
-    // Notas e anexos são de vidro: brilho em cima à esquerda, cor no meio, borda mais escura.
-    // Acima de 1500 pontos o vidro sai, para o desenho não pesar.
+    // Nodes: the shape tells the type (filled note, hollow tag, square attachment, gray link with no file).
+    // Notes and attachments are glassy: highlight at top left, color in the middle, darker edge.
+    // Above 1500 nodes the glass effect is dropped, to keep drawing light.
     const glassy = model.nodes.length <= 1500;
     for (const n of model.nodes) {
       const x = n.x ?? 0;
@@ -342,7 +342,7 @@ export function renderGraph(
       }
     }
 
-    // Nomes: aparecem com o zoom (o "esmaecer" do Obsidian), sempre no ponto em foco e vizinhos.
+    // Labels: appear with zoom (Obsidian's "text fade"), always on the focused node and its neighbors.
     const k0 = 0.4 * 2 ** -s.textFade;
     const labelAlpha = Math.min(1, Math.max(0, (k - k0) / (k0 * 0.7)));
     ctx.font = `${11 / k}px ${C.font}`;
@@ -507,7 +507,7 @@ export function renderGraph(
 
   wrap.append(controls());
 
-  // ---------- Painel de opções (canto superior direito, como no Obsidian) ----------
+  // ---------- Settings panel (top right corner, as in Obsidian) ----------
 
   function controls(): HTMLElement {
     const panel = document.createElement("div");
@@ -515,7 +515,7 @@ export function renderGraph(
     panel.className = `graph-controls${localStorage.getItem(openKey) === "1" ? "" : " is-closed"}`;
     const toggle = document.createElement("button");
     toggle.className = "clickable-icon graph-controls-button";
-    toggle.title = "Opções do grafo";
+    toggle.title = "Graph settings";
     toggle.innerHTML = icon("settings");
     toggle.onclick = () => {
       panel.classList.toggle("is-closed");
@@ -589,7 +589,7 @@ export function renderGraph(
     const search = document.createElement("input");
     search.type = "search";
     search.className = "graph-search";
-    search.placeholder = "Buscar arquivos...";
+    search.placeholder = "Search files...";
     search.spellcheck = false;
     search.value = s.search;
     let timer = 0;
@@ -604,29 +604,29 @@ export function renderGraph(
     search.onkeydown = (e) => e.stopPropagation();
 
     const filters = [
-      ...(local ? [slider("Profundidade", "depth", 1, 5, 1, rebuild)] : [search]),
+      ...(local ? [slider("Depth", "depth", 1, 5, 1, rebuild)] : [search]),
       flag("Tags", "tags", rebuild),
-      flag("Anexos", "attachments", rebuild),
-      flag("Só arquivos que existem", "existingOnly", rebuild),
-      ...(local ? [] : [flag("Órfãos", "orphans", rebuild)]),
+      flag("Attachments", "attachments", rebuild),
+      flag("Existing files only", "existingOnly", rebuild),
+      ...(local ? [] : [flag("Orphans", "orphans", rebuild)]),
     ];
     const display = [
-      flag("Setas", "arrows", draw),
-      slider("Esmaecer nomes", "textFade", -3, 3, 0.1, draw),
-      slider("Tamanho dos pontos", "nodeSize", 0.2, 4, 0.1, resizeNodes),
-      slider("Espessura das linhas", "linkThickness", 0.2, 5, 0.1, draw),
+      flag("Arrows", "arrows", draw),
+      slider("Text fade threshold", "textFade", -3, 3, 0.1, draw),
+      slider("Node size", "nodeSize", 0.2, 4, 0.1, resizeNodes),
+      slider("Link thickness", "linkThickness", 0.2, 5, 0.1, draw),
     ];
     const forces = [
-      slider("Força do centro", "centerForce", 0, 1, 0.01, reheat),
-      slider("Repulsão", "repelForce", 0, 20, 0.1, reheat),
-      slider("Força dos links", "linkForce", 0, 1, 0.01, reheat),
-      slider("Distância dos links", "linkDistance", 30, 500, 1, reheat),
+      slider("Center force", "centerForce", 0, 1, 0.01, reheat),
+      slider("Repel force", "repelForce", 0, 20, 0.1, reheat),
+      slider("Link force", "linkForce", 0, 1, 0.01, reheat),
+      slider("Link distance", "linkDistance", 30, 500, 1, reheat),
     ];
 
     const actions = document.createElement("div");
     actions.className = "graph-control-actions";
     const shuffle = document.createElement("button");
-    shuffle.textContent = "Reorganizar";
+    shuffle.textContent = "Shuffle";
     shuffle.onclick = () => {
       for (const n of model.nodes) {
         if (n === model.center) continue;
@@ -637,7 +637,7 @@ export function renderGraph(
       sim?.alpha(1).restart();
     };
     const reset = document.createElement("button");
-    reset.textContent = "Restaurar padrão";
+    reset.textContent = "Restore defaults";
     reset.onclick = () => {
       localStorage.removeItem(storeKey(local));
       Object.assign(s, loadSettings(local));
@@ -646,7 +646,7 @@ export function renderGraph(
     };
     actions.append(shuffle, reset);
 
-    body.append(section("Filtros", filters), section("Exibição", display), section("Forças", forces, true), actions);
+    body.append(section("Filters", filters), section("Display", display), section("Forces", forces, true), actions);
     return panel;
   }
 }

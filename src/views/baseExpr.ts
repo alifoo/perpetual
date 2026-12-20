@@ -1,8 +1,8 @@
 import { resolveLink, type VaultFile } from "../vault";
 
 /**
- * A linguagem das Bases do Obsidian (filtros e fórmulas): parser próprio, sem
- * eval, com os operadores, os campos file.* e as funções e métodos mais usados.
+ * The Obsidian Bases language (filters and formulas): own parser, no
+ * eval, with the operators, the file.* fields and the most used functions and methods.
  */
 
 type Node =
@@ -42,7 +42,7 @@ function tokenize(src: string): Tok[] {
         s += src[j];
         j++;
       }
-      if (j >= src.length) throw new Error("texto sem aspas de fechamento");
+      if (j >= src.length) throw new Error("string is missing its closing quote");
       out.push({ k: "str", v: s });
       i = j + 1;
       continue;
@@ -54,7 +54,7 @@ function tokenize(src: string): Tok[] {
       continue;
     }
     const op = OPS.find((o) => src.startsWith(o, i));
-    if (!op) throw new Error(`caractere inesperado "${c}"`);
+    if (!op) throw new Error(`unexpected character "${c}"`);
     out.push({ k: "op", v: op });
     i += op.length;
   }
@@ -85,7 +85,7 @@ function parse(src: string): Node {
   const next = () => toks[pos++] ?? { k: "eof", v: "" };
   const expect = (v: string) => {
     const t = next();
-    if (t.v !== v) throw new Error(`esperava "${v}"`);
+    if (t.v !== v) throw new Error(`expected "${v}"`);
   };
 
   function args(close: string): Node[] {
@@ -98,7 +98,7 @@ function parse(src: string): Node {
       list.push(expr(0));
       const t = next();
       if (t.v === close) return list;
-      if (t.v !== ",") throw new Error(`esperava "," ou "${close}"`);
+      if (t.v !== ",") throw new Error(`expected "," or "${close}"`);
     }
   }
 
@@ -119,7 +119,7 @@ function parse(src: string): Node {
     }
     if (t.v === "[") return { t: "list", items: args("]") };
     if (t.v === "!" || t.v === "-") return { t: "un", op: t.v, x: unary() };
-    throw new Error(t.k === "eof" ? "expressão incompleta" : `"${t.v}" fora do lugar`);
+    throw new Error(t.k === "eof" ? "incomplete expression" : `unexpected "${t.v}"`);
   }
 
   function unary(): Node {
@@ -129,7 +129,7 @@ function parse(src: string): Node {
       if (t.v === ".") {
         next();
         const id = next();
-        if (id.k !== "id") throw new Error("esperava um nome depois do ponto");
+        if (id.k !== "id") throw new Error("expected a name after the dot");
         n = { t: "mem", obj: n, prop: id.v };
       } else if (t.v === "(") {
         next();
@@ -155,7 +155,7 @@ function parse(src: string): Node {
   }
 
   const n = expr(0);
-  if (peek().k !== "eof") throw new Error(`"${peek().v}" sobrando no fim`);
+  if (peek().k !== "eof") throw new Error(`unexpected "${peek().v}" at the end`);
   return n;
 }
 
@@ -205,7 +205,7 @@ export function evaluate(src: string, ctx: Ctx): unknown {
   return ev(compile(src), ctx);
 }
 
-/** Filtro de Base: texto com expressão, ou objeto com and/or/not. */
+/** Base filter: text with an expression, or an object with and/or/not. */
 export function evalFilter(filter: unknown, ctx: Ctx): boolean {
   if (filter == null) return true;
   if (typeof filter === "string") return truthy(evaluate(filter, ctx));
@@ -217,10 +217,10 @@ export function evalFilter(filter: unknown, ctx: Ctx): boolean {
     if ("or" in f) return list(f.or).some((x) => evalFilter(x, ctx));
     if ("not" in f) return !list(f.not).some((x) => evalFilter(x, ctx));
   }
-  throw new Error("filtro em formato desconhecido");
+  throw new Error("unknown filter format");
 }
 
-/** Valor de uma coluna: file.x, formula.x, note.x ou só o nome da propriedade. */
+/** Value of a column: file.x, formula.x, note.x or just the property name. */
 export function propValue(key: string, ctx: Ctx): unknown {
   if (key.startsWith("file.") || key.startsWith("formula.")) return evaluate(key, ctx);
   const name = key.startsWith("note.") ? key.slice(5) : key;
@@ -256,14 +256,14 @@ const UNIT: Record<string, string> = {
 function addDuration(date: Date, dur: string, sign: 1 | -1): Date {
   const d = new Date(date);
   const parts = [...dur.matchAll(/(-?\d+(?:\.\d+)?)\s*([a-zA-Z]+)/g)];
-  if (!parts.length) throw new Error(`duração inválida "${dur}"`);
+  if (!parts.length) throw new Error(`invalid duration "${dur}"`);
   for (const [, n, u] of parts) {
     const unit = UNIT[u ?? ""] ?? UNIT[(u ?? "").toLowerCase()];
     const amount = Number(n) * sign;
     if (unit === "y") d.setFullYear(d.getFullYear() + amount);
     else if (unit === "M") d.setMonth(d.getMonth() + amount);
     else if (unit) d.setTime(d.getTime() + amount * (UNIT_MS[unit] ?? 0));
-    else throw new Error(`unidade de tempo desconhecida "${u}"`);
+    else throw new Error(`unknown time unit "${u}"`);
   }
   return d;
 }
@@ -292,7 +292,7 @@ export function eq(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
-/** Ordem entre dois valores: datas, números, textos; vazio sempre por último. */
+/** Order between two values: dates, numbers, text; empty always last. */
 export function compareValues(a: unknown, b: unknown): number {
   if (a == null && b == null) return 0;
   if (a == null) return 1;
@@ -302,7 +302,7 @@ export function compareValues(a: unknown, b: unknown): number {
   if ((a instanceof Date || b instanceof Date) && da && db) return da.getTime() - db.getTime();
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "boolean" && typeof b === "boolean") return Number(a) - Number(b);
-  return display(a).localeCompare(display(b), "pt-BR", { numeric: true, sensitivity: "base" });
+  return display(a).localeCompare(display(b), "en-US", { numeric: true, sensitivity: "base" });
 }
 
 function arith(op: string, a: unknown, b: unknown): unknown {
@@ -366,7 +366,7 @@ function ev(n: Node, ctx: Ctx): unknown {
     case "call":
       if (n.callee.t === "mem") return method(ev(n.callee.obj, ctx), n.callee.prop, n.args, ctx);
       if (n.callee.t === "id") return globalFn(n.callee.name, n.args, ctx);
-      throw new Error("chamada inválida");
+      throw new Error("invalid call");
   }
 }
 
@@ -382,8 +382,8 @@ function ident(name: string, ctx: Ctx): unknown {
 function formula(name: string, ctx: Ctx): unknown {
   if (ctx.cache.has(name)) return ctx.cache.get(name);
   const src = ctx.formulas[name];
-  if (src == null) throw new Error(`fórmula "${name}" não existe`);
-  if (ctx.stack.has(name)) throw new Error(`fórmula "${name}" depende dela mesma`);
+  if (src == null) throw new Error(`formula "${name}" does not exist`);
+  if (ctx.stack.has(name)) throw new Error(`formula "${name}" depends on itself`);
   ctx.stack.add(name);
   try {
     const v = evaluate(String(src), ctx);
@@ -454,7 +454,7 @@ function member(o: unknown, prop: string, ctx: Ctx): unknown {
     return parts[prop] ?? null;
   }
   if ((typeof o === "string" || Array.isArray(o)) && prop === "length") return o.length;
-  // Data menos data dá milissegundos; como no Obsidian, (a - b).days lê isso como duração.
+  // Date minus date gives milliseconds; as in Obsidian, (a - b).days reads that as a duration.
   if (typeof o === "number" && prop in MS_IN) return Math.floor(o / (MS_IN[prop] ?? 1));
   if (o && typeof o === "object") return norm((o as Record<string, unknown>)[prop]);
   return null;
@@ -492,7 +492,7 @@ export function formatDate(d: Date, fmt: string): string {
 }
 
 function relative(d: Date): string {
-  const rtf = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
   const diff = (d.getTime() - Date.now()) / 1000;
   const steps: [number, Intl.RelativeTimeFormatUnit][] = [
     [60, "second"],
@@ -529,10 +529,10 @@ function typeName(o: unknown) {
 }
 
 function method(o: unknown, name: string, argNodes: Node[], ctx: Ctx): unknown {
-  // filter, map e reduce avaliam o argumento uma vez por item, com value, index e acc.
+  // filter, map and reduce evaluate the argument once per item, with value, index and acc.
   if (Array.isArray(o) && (name === "filter" || name === "map" || name === "reduce")) {
     const body = argNodes[0];
-    if (!body) throw new Error(`${name} precisa de uma expressão`);
+    if (!body) throw new Error(`${name} needs an expression`);
     const run = (scope: Record<string, unknown>) => {
       const saved = ctx.scope;
       ctx.scope = { ...saved, ...scope };
@@ -676,13 +676,13 @@ function method(o: unknown, name: string, argNodes: Node[], ctx: Ctx): unknown {
     if (name === "values") return Object.values(o);
   }
   if (o == null) return null;
-  throw new Error(`${typeName(o)} não tem o método ${name}()`);
+  throw new Error(`${typeName(o)} has no method ${name}()`);
 }
 
 function globalFn(name: string, argNodes: Node[], ctx: Ctx): unknown {
   if (name === "if") {
     const [c, a, b] = argNodes;
-    if (!c) throw new Error("if precisa de uma condição");
+    if (!c) throw new Error("if needs a condition");
     return truthy(ev(c, ctx)) ? (a ? ev(a, ctx) : null) : b ? ev(b, ctx) : null;
   }
   const args = argNodes.map((a) => ev(a, ctx));
@@ -722,10 +722,10 @@ function globalFn(name: string, argNodes: Node[], ctx: Ctx): unknown {
     case "icon":
       return a0 == null ? null : display(a0);
   }
-  throw new Error(`função ${name}() não existe`);
+  throw new Error(`function ${name}() does not exist`);
 }
 
-/** Valor como texto, para a tabela e para juntar textos. */
+/** Value as text, for the table and for joining strings. */
 export function display(v: unknown): string {
   if (v == null) return "";
   if (v instanceof FileRef) return v.f.basename;

@@ -1,33 +1,60 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export type Theme = "system" | "light" | "dark";
+export type AiProvider = "off" | "claude" | "local";
+
+export type AiSettings = {
+  provider: AiProvider;
+  /** Claude model for the quick passes that run on every save (concepts, links). */
+  claudeFast: string;
+  /** Claude model for what must be right: the ecosystem map and "Review with AI". */
+  claudeStrong: string;
+  /** Path to the `claude` binary; empty means the usual install places. */
+  claudeCli: string;
+  /** OpenAI-compatible server (llama.cpp's llama-server, Ollama, LM Studio). */
+  localUrl: string;
+  localModel: string;
+  /** Learn from a note by itself after it is saved. */
+  auto: boolean;
+};
 
 export type Settings = {
   theme: Theme;
-  /** Modo com que as notas abrem: leitura ou edição. */
+  /** How a note opens: reading or editing. */
   defaultMode: "read" | "edit";
   fontSize: number;
   leftOpen: boolean;
-  rightOpen: boolean;
   leftWidth: number;
   root: string | null;
+  /** The ecosystem map window next to the note (the belt turns it on and off). */
+  showMap: boolean;
+  ai: AiSettings;
 };
 
 const KEY = "folha.settings";
+const AI_DEFAULTS: AiSettings = {
+  provider: "claude",
+  claudeFast: "haiku",
+  claudeStrong: "sonnet",
+  claudeCli: "",
+  localUrl: "http://127.0.0.1:8080/v1",
+  localModel: "",
+  auto: true,
+};
 const DEFAULTS: Settings = {
   theme: "system",
   defaultMode: "edit",
   fontSize: 16,
   leftOpen: true,
-  rightOpen: false,
-  leftWidth: 300,
+  leftWidth: 280,
   root: null,
+  showMap: true,
+  ai: AI_DEFAULTS,
 };
 
 const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-// Configuração antiga: "abrir já no modo de edição".
 if (typeof stored.alwaysEdit === "boolean" && !stored.defaultMode) stored.defaultMode = stored.alwaysEdit ? "edit" : "read";
-export const settings: Settings = { ...DEFAULTS, ...stored };
+export const settings: Settings = { ...DEFAULTS, ...stored, ai: { ...AI_DEFAULTS, ...(stored.ai ?? {}) } };
 
 export function saveSettings() {
   localStorage.setItem(KEY, JSON.stringify(settings));
@@ -44,35 +71,51 @@ export function applyAppearance() {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => settings.theme === "system" && applyAppearance());
 
 const SHORTCUTS: [string, string][] = [
-  ["⌘O", "Busca rápida (abrir arquivo)"],
-  ["⌘N", "Nova nota"],
-  ["⌘T", "Nova aba"],
-  ["⌘W", "Fechar aba"],
-  ["⌘E", "Alternar leitura e edição"],
-  ["⌘S", "Salvar agora (o app já salva sozinho)"],
-  ["⌘G", "Abrir o grafo"],
-  ["⌘⇧F", "Buscar em todas as notas"],
-  ["⌘⇧O", "Abrir pasta como cofre"],
-  ["⌘⌥←  ⌘⌥→", "Voltar e avançar"],
-  ["⌃Tab", "Próxima aba"],
-  ["⌘,", "Configurações"],
+  ["⌘O", "Quick open"],
+  ["⌘N", "New note"],
+  ["⌘T", "New tab"],
+  ["⌘W", "Close tab"],
+  ["⌘E", "Switch between reading and editing"],
+  ["⌘S", "Save now (the app also saves by itself)"],
+  ["⌘G", "Open the graph"],
+  ["⌘⇧M", "Show or hide the ecosystem map"],
+  ["⌘⇧R", "Review the note with AI"],
+  ["⌘⇧F", "Search all notes"],
+  ["⌘⇧O", "Open a folder as a vault"],
+  ["⌘⌥←  ⌘⌥→", "Back and forward"],
+  ["⌃Tab", "Next tab"],
+  ["⌘,", "Settings"],
 ];
 
-type Section = "editor" | "aparencia" | "atalhos" | "sobre";
+const CLAUDE_MODELS: [string, string][] = [
+  ["haiku", "Haiku (fast)"],
+  ["sonnet", "Sonnet"],
+  ["opus", "Opus (best)"],
+];
 
-export function openSettings(onChange: () => void, start: Section = "editor") {
+export type SettingsActions = {
+  /** Sends a tiny prompt through the chosen provider and says how it went. */
+  testAi: () => Promise<string>;
+  /** Queues every note that changed since it was last read; returns how many. */
+  learnVault: () => number;
+};
+
+export type Section = "editor" | "appearance" | "ai" | "shortcuts" | "about";
+
+export function openSettings(onChange: () => void, actions: SettingsActions, start: Section = "editor") {
   const bg = document.createElement("div");
   bg.className = "modal-container";
   bg.innerHTML = `<div class="modal-bg"></div>
     <div class="modal mod-settings">
-      <div class="modal-close-button" aria-label="Fechar"></div>
+      <div class="modal-close-button" aria-label="Close"></div>
       <div class="vertical-tabs-container">
         <div class="vertical-tab-header">
-          <div class="vertical-tab-header-group-title">Opções</div>
+          <div class="vertical-tab-header-group-title">Options</div>
           <div class="vertical-tab-nav-item" data-s="editor">Editor</div>
-          <div class="vertical-tab-nav-item" data-s="aparencia">Aparência</div>
-          <div class="vertical-tab-nav-item" data-s="atalhos">Atalhos</div>
-          <div class="vertical-tab-nav-item" data-s="sobre">Sobre</div>
+          <div class="vertical-tab-nav-item" data-s="appearance">Appearance</div>
+          <div class="vertical-tab-nav-item" data-s="ai">AI</div>
+          <div class="vertical-tab-nav-item" data-s="shortcuts">Shortcuts</div>
+          <div class="vertical-tab-nav-item" data-s="about">About</div>
         </div>
         <div class="vertical-tab-content"></div>
       </div>
@@ -101,16 +144,55 @@ export function openSettings(onChange: () => void, start: Section = "editor") {
     row.querySelector(".setting-item-control")?.append(control);
     return row;
   };
+  const changed = () => {
+    saveSettings();
+    onChange();
+  };
   const dropdown = (options: [string, string][], value: string, set: (v: string) => void) => {
     const s = document.createElement("select");
     s.className = "dropdown";
     for (const [v, label] of options) s.append(new Option(label, v, false, v === value));
     s.onchange = () => {
       set(s.value);
-      saveSettings();
-      onChange();
+      changed();
     };
     return s;
+  };
+  const text = (value: string, placeholder: string, set: (v: string) => void) => {
+    const i = document.createElement("input");
+    i.type = "text";
+    i.className = "setting-text";
+    i.spellcheck = false;
+    i.value = value;
+    i.placeholder = placeholder;
+    i.onchange = () => {
+      set(i.value.trim());
+      changed();
+    };
+    i.addEventListener("keydown", (e) => e.stopPropagation());
+    return i;
+  };
+  const toggle = (value: boolean, set: (v: boolean) => void) => {
+    const i = document.createElement("input");
+    i.type = "checkbox";
+    i.className = "toggle";
+    i.checked = value;
+    i.onchange = () => {
+      set(i.checked);
+      changed();
+    };
+    return i;
+  };
+  const inline = (label: string, run: (b: HTMLButtonElement, out: HTMLElement) => void) => {
+    const wrap = document.createElement("div");
+    wrap.className = "setting-inline";
+    const out = document.createElement("span");
+    out.className = "setting-test-result";
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => run(b, out);
+    wrap.append(out, b);
+    return wrap;
   };
 
   function show(section: Section) {
@@ -121,29 +203,29 @@ export function openSettings(onChange: () => void, start: Section = "editor") {
       title.textContent = "Editor";
       content.append(
         item(
-          "Modo padrão das notas",
-          "Como uma nota abre numa aba nova.",
+          "Default mode",
+          "How a note opens in a new tab.",
           dropdown(
             [
-              ["edit", "Edição"],
-              ["read", "Leitura"],
+              ["edit", "Editing"],
+              ["read", "Reading"],
             ],
             settings.defaultMode,
             (v) => (settings.defaultMode = v as Settings["defaultMode"]),
           ),
         ),
       );
-    } else if (section === "aparencia") {
-      title.textContent = "Aparência";
+    } else if (section === "appearance") {
+      title.textContent = "Appearance";
       content.append(
         item(
-          "Esquema de cores",
-          "Claro, escuro ou o do sistema.",
+          "Color scheme",
+          "Light, dark or the system's.",
           dropdown(
             [
-              ["system", "Igual ao sistema"],
-              ["light", "Claro"],
-              ["dark", "Escuro"],
+              ["system", "Same as the system"],
+              ["light", "Light"],
+              ["dark", "Dark"],
             ],
             settings.theme,
             (v) => {
@@ -166,19 +248,78 @@ export function openSettings(onChange: () => void, start: Section = "editor") {
         saveSettings();
         applyAppearance();
       };
-      content.append(item("Tamanho da fonte", "Do texto das notas, na leitura e na edição.", slider));
-    } else if (section === "atalhos") {
-      title.textContent = "Atalhos";
+      content.append(item("Font size", "For the text of notes, when reading and editing.", slider));
+    } else if (section === "ai") {
+      title.textContent = "AI";
+      const ai = settings.ai;
+      content.append(
+        item(
+          "Provider",
+          "Claude Code runs the claude command installed on this Mac. A local model runs on an OpenAI-compatible server, such as llama-server or Ollama.",
+          dropdown(
+            [
+              ["claude", "Claude Code (this Mac)"],
+              ["local", "Local model"],
+              ["off", "Off"],
+            ],
+            ai.provider,
+            (v) => {
+              ai.provider = v as AiProvider;
+              queueMicrotask(() => show("ai"));
+            },
+          ),
+        ),
+      );
+      if (ai.provider === "claude") {
+        content.append(
+          item("Model for every save", "Finds the concepts and links of a note.", dropdown(CLAUDE_MODELS, ai.claudeFast, (v) => (ai.claudeFast = v))),
+          item("Model for maps and reviews", "Builds the ecosystem map and reviews a note.", dropdown(CLAUDE_MODELS, ai.claudeStrong, (v) => (ai.claudeStrong = v))),
+          item("Path to claude", "Leave empty to find it by itself.", text(ai.claudeCli, "~/.local/bin/claude", (v) => (ai.claudeCli = v))),
+        );
+      } else if (ai.provider === "local") {
+        content.append(
+          item("Server", "The address that ends in /v1.", text(ai.localUrl, "http://127.0.0.1:8080/v1", (v) => (ai.localUrl = v))),
+          item("Model", "Leave empty for the server's default.", text(ai.localModel, "qwen3-4b", (v) => (ai.localModel = v))),
+        );
+      }
+      if (ai.provider !== "off") {
+        content.append(
+          item(
+            "Connection",
+            "",
+            inline("Test", (b, out) => {
+              b.disabled = true;
+              out.textContent = "Testing...";
+              void actions.testAi().then((msg) => {
+                out.textContent = msg;
+                b.disabled = false;
+              });
+            }),
+          ),
+          item("Learn while writing", "Reads a note after you save it and updates its ecosystem.", toggle(ai.auto, (v) => (ai.auto = v))),
+          item(
+            "Learn the whole vault",
+            "Reads every note that changed since it was last read, one at a time, in the background.",
+            inline("Learn all", (b, out) => {
+              const n = actions.learnVault();
+              b.disabled = true;
+              out.textContent = n ? `${n} ${n === 1 ? "note" : "notes"} queued.` : "Every note is up to date.";
+            }),
+          ),
+        );
+      }
+    } else if (section === "shortcuts") {
+      title.textContent = "Shortcuts";
       for (const [key, what] of SHORTCUTS) {
         const k = document.createElement("kbd");
         k.textContent = key;
         content.append(item(what, "", k));
       }
     } else {
-      title.textContent = "Sobre";
+      title.textContent = "About";
       const p = document.createElement("p");
       p.className = "setting-item-description";
-      p.textContent = "folha 0.1.0. Lê e edita cofres do Obsidian: notas, canvas, bases, imagens, áudio, vídeo e PDF.";
+      p.textContent = "folha 0.2.0. A note editor that maps what you are learning. Opens Obsidian vaults: notes, canvases, bases, images, audio, video and PDF.";
       content.append(p);
     }
   }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -12,49 +12,45 @@
       <div class="titlebar" data-tauri-drag-region>
         <div class="titlebar-left" data-tauri-drag-region>
           <div class="sidebar-tabs" data-tauri-drag-region>
-            <button class="clickable-icon" data-pane="files" data-icon="folder" title="Arquivos"></button>
-            <button class="clickable-icon" data-pane="search" data-icon="search" title="Buscar (⌘⇧F)"></button>
+            <button class="clickable-icon" data-pane="files" data-icon="folder" title="Files"></button>
+            <button class="clickable-icon" data-pane="ecosystem" data-icon="sprout" title="Ecosystem"></button>
+            <button class="clickable-icon" data-pane="search" data-icon="search" title="Search (⌘⇧F)"></button>
           </div>
-          <button id="toggle-left" class="clickable-icon" data-icon="sidebarLeft" title="Barra lateral"></button>
+          <button id="toggle-left" class="clickable-icon" data-icon="sidebarLeft" title="Sidebar"></button>
         </div>
         <div class="tab-header" data-tauri-drag-region>
           <div id="tabs" class="tab-header-container" data-tauri-drag-region></div>
-          <button id="new-tab" class="clickable-icon" data-icon="plus" title="Nova aba (⌘T)"></button>
+          <button id="new-tab" class="clickable-icon" data-icon="plus" title="New tab (⌘T)"></button>
           <div class="tab-header-spacer" data-tauri-drag-region></div>
-          <button id="toggle-right" class="clickable-icon" data-icon="sidebarRight" title="Painel direito"></button>
+          <button id="eco-pill" class="eco-pill" hidden></button>
         </div>
       </div>
 
       <div class="workspace">
-        <div class="ribbon">
-          <button id="ribbon-switcher" class="clickable-icon" data-icon="file" title="Busca rápida (⌘O)"></button>
-          <button id="ribbon-graph" class="clickable-icon" data-icon="graph" title="Grafo (⌘G)"></button>
-          <button id="ribbon-daily" class="clickable-icon" data-icon="calendar" title="Nota de hoje"></button>
-          <button id="ribbon-open" class="clickable-icon" data-icon="folder" title="Abrir arquivo do computador"></button>
-        </div>
-
         <div id="left" class="side-dock side-dock-left">
           <div id="pane-files" class="pane">
             <div class="nav-header">
               <div class="nav-buttons-container">
-                <button id="new-note" class="clickable-icon" data-icon="newNote" title="Nova nota (⌘N)"></button>
-                <button id="new-folder" class="clickable-icon" data-icon="folderPlus" title="Nova pasta"></button>
-                <button id="sort" class="clickable-icon" data-icon="sort" title="Inverter ordem"></button>
-                <button id="collapse" class="clickable-icon" data-icon="collapse" title="Recolher tudo"></button>
+                <button id="new-note" class="clickable-icon" data-icon="newNote" title="New note (⌘N)"></button>
+                <button id="new-folder" class="clickable-icon" data-icon="folderPlus" title="New folder"></button>
+                <button id="daily" class="clickable-icon" data-icon="calendar" title="Today's note"></button>
+                <button id="sort" class="clickable-icon" data-icon="sort" title="Reverse order"></button>
+                <button id="collapse" class="clickable-icon" data-icon="collapse" title="Collapse all"></button>
               </div>
             </div>
-            <div class="nav-filter"><span data-icon="search"></span><input id="tree-filter" type="search" placeholder="Buscar..." spellcheck="false" /></div>
+            <div class="nav-filter"><span data-icon="search"></span><input id="tree-filter" type="search" placeholder="Filter..." spellcheck="false" /></div>
             <div id="tree" class="nav-files-container"></div>
             <div id="tree-empty" class="pane-empty">
-              Nenhuma pasta aberta.
-              <button id="open-vault" class="mod-cta">Abrir pasta como cofre</button>
+              No folder open.
+              <button id="open-vault" class="mod-cta">Open folder as vault</button>
             </div>
           </div>
+          <div id="pane-ecosystem" class="pane eco-pane" hidden></div>
           <div id="pane-search" class="pane" hidden></div>
           <div class="vault-profile">
-            <button id="vault-switch" class="vault-switcher"><span data-icon="upDown"></span><span id="vault-name">Sem cofre</span></button>
-            <button id="help" class="clickable-icon" data-icon="help" title="Atalhos"></button>
-            <button id="open-settings" class="clickable-icon" data-icon="settings" title="Configurações (⌘,)"></button>
+            <button id="vault-switch" class="vault-switcher"><span data-icon="upDown"></span><span id="vault-name">No vault</span></button>
+            <button id="help" class="clickable-icon" data-icon="help" title="Shortcuts"></button>
+            <button id="open-settings" class="clickable-icon" data-icon="settings" title="Settings (⌘,)"></button>
           </div>
         </div>
         <div id="left-resize" class="resize-handle"></div>
@@ -62,26 +58,26 @@
         <div class="workspace-main">
           <div class="view-header">
             <div class="view-header-nav-buttons">
-              <button id="nav-back" class="clickable-icon" data-icon="back" title="Voltar (⌘⌥←)"></button>
-              <button id="nav-forward" class="clickable-icon" data-icon="forward" title="Avançar (⌘⌥→)"></button>
+              <button id="nav-back" class="clickable-icon" data-icon="back" title="Back (⌘⌥←)"></button>
+              <button id="nav-forward" class="clickable-icon" data-icon="forward" title="Forward (⌘⌥→)"></button>
             </div>
             <div id="breadcrumb" class="view-header-title-container" data-tauri-drag-region></div>
             <div class="view-actions">
               <button id="mode-toggle" class="clickable-icon"></button>
-              <button id="more" class="clickable-icon" data-icon="more" title="Mais opções"></button>
+              <button id="more" class="clickable-icon" data-icon="more" title="More options"></button>
             </div>
           </div>
           <div id="content" class="view-content"></div>
+          <nav class="belt" aria-label="Actions">
+            <button id="belt-new" class="belt-button" data-icon="newNote" title="New note (⌘N)"></button>
+            <button id="belt-open" class="belt-button" data-icon="search" title="Quick open (⌘O)"></button>
+            <span class="belt-sep"></span>
+            <button id="belt-map" class="belt-button" data-icon="tree" title="Ecosystem map (⌘M)"></button>
+            <button id="belt-graph" class="belt-button" data-icon="graph" title="Graph (⌘G)"></button>
+            <span class="belt-sep"></span>
+            <button id="belt-review" class="belt-button" data-icon="sparkles" title="Review with AI (⌘⇧R)"></button>
+          </nav>
           <div id="status" class="status-bar"></div>
-        </div>
-
-        <div id="right" class="side-dock side-dock-right" hidden>
-          <div class="side-dock-header">
-            <button class="clickable-icon" data-right="outline" data-icon="outline" title="Estrutura"></button>
-            <button class="clickable-icon" data-right="backlinks" data-icon="link" title="Links de entrada"></button>
-            <button class="clickable-icon" data-right="graph" data-icon="graph" title="Grafo local"></button>
-          </div>
-          <div id="right-content" class="side-dock-content"></div>
         </div>
       </div>
     </div>

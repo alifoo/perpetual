@@ -8,9 +8,11 @@ type Entry = { name: string; path: string; is_dir: boolean };
 export type TreeHandlers = {
   open: (path: string, newTab: boolean) => void;
   context: (e: MouseEvent, path: string, isDir: boolean) => void;
+  /** The learning state of a note (writing, mastered...), drawn as a dot at the end of its row. */
+  state?: (path: string) => string | undefined;
 };
 
-/** Explorador de arquivos: pastas sob demanda, notas sem ".md", filtro por nome. */
+/** File explorer: folders load on demand, notes without ".md", filter by name. */
 export function createTree(nav: HTMLElement, h: TreeHandlers) {
   const expanded = new Set<string>();
   let root: string | null = null;
@@ -27,12 +29,18 @@ export function createTree(nav: HTMLElement, h: TreeHandlers) {
     el.dataset.path = e.path;
     const ext = extOf(e.name);
     const supported = !e.is_dir && kindOf(e.path) !== null;
-    // Como no Obsidian: o nome sem extensão; arquivos que não são nota mostram a extensão num selo.
+    // As in Obsidian: the name without extension; files that are not notes show it in a tag.
     const label = e.is_dir || !ext ? e.name : e.name.slice(0, -(ext.length + 1));
     el.innerHTML = `${e.is_dir ? icon("chevronRight", "collapse-icon") : ""}<span class="tree-item-inner"></span>${
       !e.is_dir && ext && ext !== "md" ? `<span class="nav-file-tag">${ext}</span>` : ""
     }`;
     (el.querySelector(".tree-item-inner") as HTMLElement).textContent = label;
+    const state = e.is_dir ? undefined : h.state?.(e.path);
+    if (state) {
+      const dot = document.createElement("span");
+      dot.className = `state-dot is-${state}`;
+      el.append(dot);
+    }
     if (e.is_dir) {
       el.classList.toggle("is-collapsed", !expanded.has(e.path));
       el.onclick = () => {
@@ -73,7 +81,7 @@ export function createTree(nav: HTMLElement, h: TreeHandlers) {
     return out;
   }
 
-  /** Com filtro, a lista vira plana: arquivos do cofre cujo caminho tem o texto. */
+  /** With a filter the list is flat: vault files whose path has the text. */
   function renderFiltered(): HTMLElement[] {
     const q = filter.toLowerCase();
     return vault.files

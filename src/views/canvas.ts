@@ -30,7 +30,7 @@ type CEdge = {
   label?: string;
 };
 
-/** As seis cores prontas do JSON Canvas, nos tons do Obsidian. */
+/** The six preset JSON Canvas colors, in Obsidian's tones. */
 const PRESET: Record<string, string> = {
   "1": "#e93147",
   "2": "#ec7500",
@@ -43,7 +43,7 @@ const colorOf = (c?: string) => (c ? (PRESET[c] ?? c) : null);
 
 const SVG = "http://www.w3.org/2000/svg";
 
-/** Canvas só para leitura: arrastar move, pinça ou ⌘ + rolagem dá zoom. */
+/** Read-only canvas: drag to pan, pinch or ⌘ + scroll to zoom. */
 export function renderCanvas(
   container: HTMLElement,
   text: string,
@@ -55,7 +55,7 @@ export function renderCanvas(
   try {
     data = JSON.parse(text || "{}");
   } catch (e) {
-    container.innerHTML = `<div class="view-error">Este canvas não é um JSON válido: ${String(e)}<br>⌘E abre o texto para corrigir.</div>`;
+    container.innerHTML = `<div class="view-error">This canvas is not valid JSON: ${String(e)}<br>⌘E opens the text to fix it.</div>`;
     return;
   }
   const nodes = data.nodes ?? [];
@@ -167,7 +167,7 @@ export function renderCanvas(
     if ((e.fromEnd ?? "none") === "arrow") p.setAttribute("marker-start", "url(#canvas-arrow)");
     svg.append(p);
     if (e.label) {
-      // Ponto do meio da curva de Bézier, onde fica o rótulo.
+      // Midpoint of the Bézier curve, where the label sits.
       const t = 0.5;
       const bx = (1 - t) ** 3 * x1 + 3 * (1 - t) ** 2 * t * (c1[0] ?? 0) + 3 * (1 - t) * t ** 2 * (c2[0] ?? 0) + t ** 3 * x2;
       const by = (1 - t) ** 3 * y1 + 3 * (1 - t) ** 2 * t * (c1[1] ?? 0) + 3 * (1 - t) * t ** 2 * (c2[1] ?? 0) + t ** 3 * y2;
@@ -179,7 +179,7 @@ export function renderCanvas(
     }
   }
 
-  // Câmera: deslocamento e zoom aplicados ao quadro inteiro.
+  // Camera: pan and zoom applied to the whole board.
   let tx = 0;
   let ty = 0;
   let scale = 1;

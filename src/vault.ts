@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { parse as parseYaml } from "yaml";
 import { baseName, extOf, fileName, relTo } from "./kinds";
 
-/** Um arquivo do cofre, com o que as notas carregam: propriedades, tags e links. */
+/** A vault file, with what notes carry: properties, tags and links. */
 export type VaultFile = {
   path: string;
   rel: string;
@@ -16,7 +16,7 @@ export type VaultFile = {
   content: string | null;
   frontmatter: Record<string, unknown>;
   tags: string[];
-  /** Caminhos relativos (rel) das notas e arquivos para onde esta nota aponta. */
+  /** Relative paths (rel) of the notes and files this note points to. */
   links: string[];
   rawLinks: string[];
 };
@@ -39,7 +39,7 @@ const emit = () => {
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
-/** Separa o bloco de propriedades (YAML entre ---) do corpo da nota. */
+/** Splits the properties block (YAML between ---) from the note body. */
 export function splitFrontmatter(text: string): { data: Record<string, unknown>; body: string; raw: string | null } {
   const m = FRONTMATTER.exec(text);
   if (!m) return { data: {}, body: text, raw: null };
@@ -48,7 +48,7 @@ export function splitFrontmatter(text: string): { data: Record<string, unknown>;
     const parsed = parseYaml(m[1] ?? "");
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed as Record<string, unknown>;
   } catch {
-    // Propriedades inválidas: a nota abre mesmo assim, sem elas.
+    // Invalid properties: the note still opens, without them.
   }
   return { data, body: text.slice(m[0].length), raw: m[1] ?? "" };
 }
@@ -58,7 +58,7 @@ const MDLINK = /!?\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 const TAG = /(?:^|[\s(])#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
 const CODE = /```[\s\S]*?```|`[^`\n]*`/g;
 
-/** Alvo de um [[link]]: sem o apelido (|) e sem o título (#). */
+/** Target of a [[link]]: without the alias (|) and without the heading (#). */
 export const linkTarget = (inner: string) => (inner.split("|")[0] ?? "").split("#")[0]?.trim() ?? "";
 
 function readTags(data: Record<string, unknown>, body: string): string[] {
@@ -125,8 +125,8 @@ function addToIndex(f: VaultFile) {
 }
 
 /**
- * Acha o arquivo de um link como o Obsidian: caminho a partir do cofre, caminho
- * relativo à nota, ou só o nome (o mais perto da nota quando há vários).
+ * Finds a link's file like Obsidian: path from the vault root, path
+ * relative to the note, or just the name (the one closest to the note when there are several).
  */
 export function resolveLink(target: string, fromRel: string | null = null): VaultFile | null {
   if (!target) return null;
@@ -151,7 +151,7 @@ export function resolveLink(target: string, fromRel: string | null = null): Vaul
   const candidates = vault.byName.get(last) ?? vault.byBase.get(last) ?? [];
   const pool = candidates.filter((c) => c.rel.toLowerCase().endsWith(t.toLowerCase()) || !t.includes("/"));
   if (pool.length <= 1) return pool[0] ?? null;
-  // Vários com o mesmo nome: o da mesma pasta da nota, senão o de caminho mais curto.
+  // Several with the same name: the one in the note's folder, otherwise the shortest path.
   const dir = fromRel?.includes("/") ? fromRel.slice(0, fromRel.lastIndexOf("/")) : "";
   return pool.find((c) => c.folder === dir) ?? [...pool].sort((a, b) => a.rel.length - b.rel.length)[0] ?? null;
 }
@@ -175,7 +175,7 @@ function reindex(files: VaultFile[]) {
   resolveAll();
 }
 
-/** Lê o cofre inteiro de novo (abrir pasta, voltar ao app, renomear). */
+/** Reads the whole vault again (open folder, return to the app, rename). */
 export async function loadVault(root: string | null) {
   vault.root = root;
   if (!root) {
@@ -189,7 +189,7 @@ export async function loadVault(root: string | null) {
   emit();
 }
 
-/** Atualiza uma nota depois de salvar, sem reler o cofre. */
+/** Updates a note after saving, without rereading the vault. */
 export function updateNote(path: string, content: string) {
   const rel = relTo(vault.root, path);
   if (!rel) return;
@@ -207,5 +207,5 @@ export function updateNote(path: string, content: string) {
   emit();
 }
 
-/** Notas que apontam para este arquivo. */
+/** Notes that point to this file. */
 export const backlinksOf = (rel: string) => vault.files.filter((f) => f.links.includes(rel));

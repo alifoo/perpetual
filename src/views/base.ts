@@ -22,19 +22,19 @@ type BaseDoc = {
 };
 
 const LABEL: Record<string, string> = {
-  "file.name": "Nome do arquivo",
-  "file.basename": "Nome",
-  "file.path": "Caminho",
-  "file.folder": "Pasta",
-  "file.ext": "Extensão",
-  "file.size": "Tamanho",
-  "file.ctime": "Criado",
-  "file.mtime": "Modificado",
+  "file.name": "File name",
+  "file.basename": "Name",
+  "file.path": "Path",
+  "file.folder": "Folder",
+  "file.ext": "Extension",
+  "file.size": "Size",
+  "file.ctime": "Created",
+  "file.mtime": "Modified",
   "file.tags": "Tags",
   "file.links": "Links",
 };
 
-/** A visão escolhida de cada base, enquanto o app está aberto. */
+/** The view chosen for each base while the app is open. */
 const chosenView = new Map<string, number>();
 
 export function renderBase(container: HTMLElement, text: string, path: string, open: (path: string, newTab: boolean) => void) {
@@ -42,11 +42,11 @@ export function renderBase(container: HTMLElement, text: string, path: string, o
   try {
     doc = (parseYaml(text || "{}") as BaseDoc) ?? {};
   } catch (e) {
-    container.innerHTML = `<div class="view-error">Esta base não é um YAML válido: ${String(e)}<br>⌘E abre o texto para corrigir.</div>`;
+    container.innerHTML = `<div class="view-error">This base is not valid YAML: ${String(e)}<br>⌘E opens the text to fix it.</div>`;
     return;
   }
   if (!vault.root) {
-    container.innerHTML = '<div class="view-error">Abra a pasta do cofre para a base ter notas para listar.</div>';
+    container.innerHTML = '<div class="view-error">Open the vault folder so the base has notes to list.</div>';
     return;
   }
   const views: View[] = doc.views?.length ? doc.views : [{ type: "table", name: "Tabela" }];
@@ -69,7 +69,7 @@ export function renderBase(container: HTMLElement, text: string, path: string, o
       try {
         if (evalFilter(doc.filters, ctx) && evalFilter(view.filters, ctx)) out.push({ file, ctx });
       } catch (e) {
-        errors.add(`Filtro: ${(e as Error).message}`);
+        errors.add(`Filter: ${(e as Error).message}`);
       }
     }
     const sorts = view.sort?.length ? view.sort : [{ property: "file.name", direction: "ASC" }];
@@ -132,7 +132,7 @@ export function renderBase(container: HTMLElement, text: string, path: string, o
   }
 
   function nameCell(file: VaultFile, key: string, ctx: Ctx): Node {
-    // A coluna do nome abre o arquivo, como no Obsidian.
+    // The name column opens the file, as in Obsidian.
     if (key === "file.name" || key === "file.basename") return cell(new LinkRef(file.rel, file, file.ext === "md" ? file.basename : file.name));
     return cell(safe(key, ctx));
   }
@@ -238,7 +238,7 @@ export function renderBase(container: HTMLElement, text: string, path: string, o
     views.forEach((v, i) => {
       const b = document.createElement("button");
       b.className = i === current ? "is-active" : "";
-      b.textContent = v.name ?? `Visão ${i + 1}`;
+      b.textContent = v.name ?? `View ${i + 1}`;
       b.onclick = () => {
         current = i;
         chosenView.set(path, i);
@@ -248,7 +248,7 @@ export function renderBase(container: HTMLElement, text: string, path: string, o
     });
     const count = document.createElement("span");
     count.className = "bases-count";
-    count.textContent = `${list.length} ${list.length === 1 ? "resultado" : "resultados"}`;
+    count.textContent = `${list.length} ${list.length === 1 ? "result" : "results"}`;
     bar.append(tabs, count);
 
     const body = document.createElement("div");
@@ -259,13 +259,13 @@ export function renderBase(container: HTMLElement, text: string, path: string, o
         const h = document.createElement("div");
         h.className = "bases-group";
         h.innerHTML = `<span></span><span class="bases-count"></span>`;
-        (h.firstElementChild as HTMLElement).textContent = g.key || "(vazio)";
+        (h.firstElementChild as HTMLElement).textContent = g.key || "(empty)";
         (h.lastElementChild as HTMLElement).textContent = String(g.items.length);
         body.append(h);
       }
       body.append(type === "cards" ? cards(view, g.items, cols) : type === "list" ? listView(g.items, cols) : table(g.items, cols));
     }
-    if (!["table", "cards", "list"].includes(type)) errors.add(`A visão "${type}" ainda não existe aqui; mostrei como tabela.`);
+    if (!["table", "cards", "list"].includes(type)) errors.add(`The "${type}" view is not supported here yet; showing a table.`);
 
     const notice = document.createElement("div");
     if (errors.size) {

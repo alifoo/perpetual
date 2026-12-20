@@ -1,7 +1,7 @@
 import { kindOf } from "./kinds";
 import { vault, type VaultFile } from "./vault";
 
-/** Pontua o arquivo para a busca rápida: nome antes do caminho, letras em ordem. */
+/** Scores a file for quick search: name before path, letters in order. */
 function score(f: VaultFile, q: string): number {
   if (!q) return 1;
   const name = f.basename.toLowerCase();
@@ -25,16 +25,16 @@ export type SwitcherHandlers = {
   create: (name: string) => void;
 };
 
-/** Busca rápida do Obsidian (⌘O): digita, setas, Enter abre, ⌘Enter abre em nova aba. */
+/** Obsidian quick switcher (⌘O): type, arrows, Enter opens, ⌘Enter opens in a new tab. */
 export function openSwitcher(h: SwitcherHandlers) {
   const bg = document.createElement("div");
   bg.className = "modal-container";
   bg.innerHTML = `<div class="modal-bg"></div>
     <div class="prompt">
-      <div class="prompt-input-container"><input class="prompt-input" placeholder="Digite o nome de um arquivo..." spellcheck="false"></div>
+      <div class="prompt-input-container"><input class="prompt-input" placeholder="Type a file name..." spellcheck="false"></div>
       <div class="prompt-results"></div>
       <div class="prompt-instructions">
-        <span><kbd>↑↓</kbd> navegar</span><span><kbd>↵</kbd> abrir</span><span><kbd>⌘↵</kbd> nova aba</span><span><kbd>⇧↵</kbd> criar</span><span><kbd>esc</kbd> fechar</span>
+        <span><kbd>↑↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>⌘↵</kbd> new tab</span><span><kbd>⇧↵</kbd> create</span><span><kbd>esc</kbd> close</span>
       </div>
     </div>`;
   const input = bg.querySelector("input") as HTMLInputElement;
@@ -61,7 +61,7 @@ export function openSwitcher(h: SwitcherHandlers) {
         const el = document.createElement("div");
         el.className = `suggestion-item${i === sel ? " is-selected" : ""}`;
         if ("create" in it) {
-          el.innerHTML = '<span class="suggestion-content">Criar nota: <b></b></span><span class="suggestion-hint">⇧↵</span>';
+          el.innerHTML = '<span class="suggestion-content">Create note: <b></b></span><span class="suggestion-hint">⇧↵</span>';
           (el.querySelector("b") as HTMLElement).textContent = it.create;
         } else {
           el.innerHTML = '<div class="suggestion-content"><div class="suggestion-title"></div><div class="suggestion-note"></div></div>';
@@ -79,7 +79,7 @@ export function openSwitcher(h: SwitcherHandlers) {
         return el;
       }),
     );
-    if (!items.length) results.innerHTML = '<div class="suggestion-empty">Nada encontrado.</div>';
+    if (!items.length) results.innerHTML = '<div class="suggestion-empty">Nothing found.</div>';
     results.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" });
   }
 

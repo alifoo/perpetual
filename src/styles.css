@@ -1,9 +1,9 @@
 /*
- * Identidade "Aqua de hoje" sobre o layout do Obsidian: o material do Mac OS X de 2001
- * (botões em pílula com brilho, seleção em azul degradê, lista lateral azul-acinzentada,
- * campos afundados, bolinhas de vidro) numa composição limpa, sem as listras de fundo.
- * Lucida Grande na interface e no texto, Monaco no código.
- * As variáveis com nome do Obsidian (--background-*, --text-*) apontam para os tokens daqui.
+ * "Aqua today": the material of Mac OS X 2001 (glossy pill buttons, blue gradient selection,
+ * blue-grey source list, inset fields, glass dots) in a clean layout. Notes are sheets of paper
+ * on a desk ruled like a notebook; the AI's windows dock to the sheet's right edge.
+ * Lucida Grande for the interface and the text, Monaco for code.
+ * The Obsidian-named variables (--background-*, --text-*) point at the tokens here.
  */
 :root {
   --ui: "Lucida Grande", "Lucida Sans Unicode", Inter, system-ui, sans-serif;
@@ -15,10 +15,9 @@
   --font-ui-small: 13px;
   --font-ui-smaller: 12px;
   --line-height: 1.65;
-  --ribbon-width: 44px;
+  --ribbon-width: 0px;
   --header-height: 40px;
   --left-width: 280px;
-  --right-width: 290px;
   --file-line-width: 720px;
   --radius: 8px;
 
@@ -38,8 +37,9 @@
   --source: #e1e7ef;
   --chrome: linear-gradient(#f7f7f7, #e6e6e6);
   --chrome-flat: #ececec;
-  --desk: #f3f4f6;
-  --desk-dot: #cfd3d9;
+  --desk: #f7f9fc;
+  --desk-line: #dde4ee;
+  --sheet-line: #b9bfc8;
   --well: #f3f6fa;
   --well-line: #c3c9d2;
   --stripe: #f0f5fd;
@@ -68,8 +68,9 @@
   --source: #26292e;
   --chrome: linear-gradient(#45474b, #333538);
   --chrome-flat: #2e3033;
-  --desk: #17181a;
-  --desk-dot: #2e3136;
+  --desk: #18191c;
+  --desk-line: #24272c;
+  --sheet-line: #0c0d0e;
   --well: #25282d;
   --well-line: #40444b;
   --stripe: #22262c;
@@ -154,7 +155,7 @@ kbd {
 .clickable-icon.is-active { border-color: #2a5fa8; background: var(--gloss-blue); color: #08244d; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
 .clickable-icon:disabled { opacity: 0.35; border-color: transparent; background: transparent; box-shadow: none; }
 
-/* Pílulas: a peça central da identidade. */
+/* Pills: the centre of the identity. */
 button.mod-cta, button.mod-cancel, .graph-control-actions button, .empty-state-action {
   padding: 4px 18px; border-radius: 13px; border: 1px solid var(--gloss-border);
   background: var(--gloss); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
@@ -163,7 +164,7 @@ button.mod-cta { border-color: #2a5fa8; background: var(--gloss-blue); color: #0
 button.mod-cancel:active, .graph-control-actions button:active, .empty-state-action:active,
 button.mod-cta:active { filter: brightness(0.9); }
 
-/* ---------- Estrutura ---------- */
+/* ---------- Structure ---------- */
 
 .app-container { display: flex; flex-direction: column; height: 100vh; }
 
@@ -202,27 +203,11 @@ button.mod-cta:active { filter: brightness(0.9); }
 
 .workspace { flex: 1; display: flex; min-height: 0; }
 
-.ribbon {
-  width: var(--ribbon-width); flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 8px 0; background: var(--chrome-flat); border-right: 1px solid var(--line);
-}
-
 .side-dock { background: var(--source); display: flex; flex-direction: column; min-height: 0; }
 .side-dock-left { width: var(--left-width); flex: none; border-right: 1px solid var(--line); }
 .is-left-sidedock-collapsed .side-dock-left, .is-left-sidedock-collapsed .resize-handle { display: none; }
 .resize-handle { width: 5px; margin-left: -3px; margin-right: -2px; cursor: col-resize; position: relative; z-index: 2; flex: none; }
 .resize-handle:hover { background: rgb(46 126 219 / 0.35); }
-.side-dock-right { width: var(--right-width); flex: none; border-left: 1px solid var(--line); }
-.side-dock-header { display: flex; gap: 4px; padding: 6px 8px; background: var(--chrome); border-bottom: 1px solid var(--line); }
-.side-dock-content { flex: 1; overflow: auto; padding: 6px 0; display: flex; flex-direction: column; }
-.side-dock-content.is-graph { overflow: hidden; padding: 0; }
-.side-dock-content.is-graph .side-dock-title { padding: 12px 14px 4px; }
-.side-dock-title { font-size: 11px; font-weight: bold; color: var(--faint); padding: 8px 14px 6px; }
-.local-graph {
-  flex: 1; position: relative; min-height: 200px; margin: 6px 8px 8px; border-radius: 6px;
-  border: 1px solid var(--well-line); box-shadow: var(--inset); overflow: hidden;
-  background: var(--desk) radial-gradient(var(--desk-dot) 1px, transparent 1.2px) 0 0 / 18px 18px;
-}
 
 .pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .pane-empty { color: var(--faint); padding: 16px 12px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
@@ -238,7 +223,7 @@ button.mod-cta:active { filter: brightness(0.9); }
 .nav-filter:focus-within { outline: 3px solid rgb(74 144 230 / 0.5); }
 .nav-files-container { flex: 1; overflow: auto; padding: 0 0 12px; }
 
-/* Lista de origem: linhas de 22px, seleção em azul degradê de ponta a ponta. */
+/* Source list: 22px rows, blue gradient selection from edge to edge. */
 .tree-item {
   display: flex; align-items: center; gap: 6px; min-height: 22px; font-size: 12px;
   padding: 1px 10px 1px calc(12px + var(--depth, 0) * 16px + 20px);
@@ -263,7 +248,6 @@ button.mod-cta:active { filter: brightness(0.9); }
 .is-collapsed > .collapse-icon { transform: none; }
 .tree-item-children { position: relative; }
 .nav-file-tag { font-size: 9px; font-weight: bold; letter-spacing: 0.04em; text-transform: uppercase; padding: 0 5px; border: 1px solid var(--line-soft); border-radius: 7px; background: var(--paper); color: var(--faint); }
-.outline-item { padding-left: calc(14px + var(--depth, 0) * 14px); }
 
 .vault-profile { display: flex; align-items: center; gap: 2px; padding: 5px 8px; background: var(--chrome); border-top: 1px solid var(--line); }
 .vault-switcher {
@@ -274,9 +258,9 @@ button.mod-cta:active { filter: brightness(0.9); }
 .vault-switcher .svg-icon { width: 12px; height: 12px; color: var(--faint); }
 #vault-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* ---------- Área principal ---------- */
+/* ---------- Main area ---------- */
 
-.workspace-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--paper); }
+.workspace-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--desk); position: relative; }
 .view-header { height: 34px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--chrome); border-bottom: 1px solid var(--line); }
 .view-header-nav-buttons, .view-actions { display: flex; gap: 2px; }
 .view-header-title-container { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; color: var(--muted); font-size: 12px; }
@@ -294,11 +278,11 @@ button.mod-cta:active { filter: brightness(0.9); }
 .status-bar-item + .status-bar-item { border-left: 1px solid var(--line-soft); }
 .status-bar:empty { display: none; }
 
-/* A mesa: grade de pontos atrás do que não é texto (vazio, grafo, canvas, PDF). */
-.empty-state, .graph-view, .canvas-wrapper, .pdf-view {
+/* The desk: notebook squares behind everything; notes sit on it as sheets of paper. */
+.view-content, .empty-state, .graph-view, .canvas-wrapper, .pdf-view {
   background-color: var(--desk);
-  background-image: radial-gradient(var(--desk-dot) 1px, transparent 1.2px);
-  background-size: 26px 26px;
+  background-image: linear-gradient(var(--desk-line) 1px, transparent 1px), linear-gradient(90deg, var(--desk-line) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 .empty-state { height: 100%; display: flex; align-items: center; justify-content: center; }
 .empty-state-container { text-align: center; }
@@ -307,9 +291,9 @@ button.mod-cta:active { filter: brightness(0.9); }
 .empty-state-action { min-width: 220px; text-align: center; }
 .empty-state-action:hover { border-color: #2a5fa8; background: var(--gloss-blue); color: #04224a; }
 
-/* ---------- Nota: leitura e edição ---------- */
+/* ---------- Note: reading and editing ---------- */
 
-.markdown-reading-view, .markdown-source-view { padding: 40px 56px 140px; }
+.markdown-reading-view, .markdown-source-view { padding: 28px 32px 120px; min-height: 100%; }
 .markdown-sizer { max-width: var(--file-line-width); margin: 0 auto; }
 .markdown-source-view.is-code .markdown-sizer { max-width: 960px; }
 .inline-title { font-size: 32px; font-weight: bold; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 0.6em; outline: none; color: var(--ink); word-break: break-word; }
@@ -595,3 +579,137 @@ select.dropdown {
 .slider-wrap { display: flex; align-items: center; gap: 12px; }
 .slider-wrap .slider { width: 160px; }
 .slider-value { width: 22px; text-align: right; color: var(--muted); }
+
+/* ---------- The sheet and its docked windows ---------- */
+
+.paper-row { position: relative; display: flex; justify-content: center; align-items: flex-start; min-width: min-content; }
+.markdown-sizer.paper {
+  flex: 0 1 calc(var(--file-line-width) + 112px); max-width: calc(var(--file-line-width) + 112px); min-width: 420px; margin: 0;
+  min-height: calc(100vh - 190px); padding: 44px 56px 96px;
+  background: var(--paper); border: 1px solid var(--sheet-line); border-radius: 3px;
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.12);
+}
+.markdown-source-view.is-code .markdown-sizer.paper { flex-basis: 1000px; max-width: 1000px; }
+.paper .cm-host .cm-content { padding-bottom: 30vh; }
+
+.dock-col { position: relative; flex: 0 0 330px; margin-left: -14px; z-index: 3; }
+.paper-row:not(.has-dock) .dock-col { flex-basis: 0; margin: 0; }
+.dock-lines { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; overflow: visible; }
+.dock-lines path { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 4 3; opacity: 0.8; }
+.dock-lines circle { fill: var(--accent); }
+
+.dock-win {
+  position: absolute; left: 0; width: 316px; z-index: 3; overflow: hidden; user-select: none; -webkit-user-select: none;
+  background: var(--paper); border: 1px solid #8e8e8e; border-radius: 9px; box-shadow: var(--shadow); font-size: 12px; color: var(--ink);
+}
+.theme-dark .dock-win { border-color: #050505; }
+.dock-win.is-detached { z-index: 6; box-shadow: 0 22px 48px rgb(0 0 0 / 0.28), 0 1px 3px rgb(0 0 0 / 0.2); }
+.dock-bar {
+  height: 24px; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 2px; cursor: grab;
+  background: var(--chrome); border-bottom: 1px solid var(--line); font-size: 11px; font-weight: bold;
+}
+.dock-win.is-collapsed .dock-bar { border-bottom: 0; }
+.dock-win.is-collapsed .dock-body { display: none; }
+.dock-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock-badge { font-weight: normal; color: var(--muted); }
+.dock-collapse, .dock-close { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--muted); }
+.dock-collapse:hover, .dock-close:hover { background: rgb(0 0 0 / 0.08); color: var(--ink); }
+.dock-collapse .svg-icon, .dock-close .svg-icon { width: 11px; height: 11px; }
+.dock-win.is-collapsed .dock-collapse .svg-icon { transform: rotate(-90deg); }
+.dock-win.tone-warn { border-color: #e9a46a; }
+.dock-win.tone-warn .dock-title { color: #b35600; }
+.dock-win.tone-approach .dock-title, .dock-win.tone-accent .dock-title { color: var(--link); }
+.dock-win.tone-question .dock-title { color: #6b4fd8; }
+.theme-dark .dock-win.tone-question .dock-title { color: #a993ff; }
+.dock-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+.dock-body.eco-window { padding: 0; gap: 0; }
+.dock-text { margin: 0; }
+.dock-body .muted, .dock-text.muted { color: var(--muted); }
+.dock-change { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.dock-change s { color: var(--faint); }
+.dock-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.dock-actions button { padding: 2px 13px; border-radius: 11px; border: 1px solid var(--gloss-border); background: var(--gloss); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); font-size: 12px; }
+.dock-actions button.mod-cta { border-color: #2a5fa8; background: var(--gloss-blue); color: #04224a; }
+.dock-actions button:active { filter: brightness(0.9); }
+
+.learn-progress { height: 6px; border-radius: 3px; background: var(--paper); border: 1px solid var(--line); box-shadow: var(--inset); overflow: hidden; }
+.learn-progress-fill { height: 100%; background: linear-gradient(#c6e3ff, #2e7edb); }
+
+.eco-head { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--source); border-bottom: 1px solid var(--well-line); }
+.eco-head-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; }
+.eco-level { font-size: 11px; font-weight: bold; color: #1f62c4; white-space: nowrap; }
+.theme-dark .eco-level, .theme-dark .eco-pill-level { color: #79b4ff; }
+.eco-count { font-size: 11px; color: var(--muted); }
+.eco-pending { padding: 8px 12px 0; color: var(--muted); }
+.eco-map-wrap { display: flex; justify-content: center; padding: 4px 0 6px; background: var(--paper); }
+.eco-map text { font: 10px var(--ui); fill: var(--ink); pointer-events: none; }
+.eco-map .edge { stroke: #9fb3cc; stroke-width: 1.6; }
+.eco-map .edge.is-writing { stroke: #ff9f3a; stroke-width: 2.2; }
+.eco-map .edge.is-approaching { stroke: #6b9bd8; stroke-dasharray: 4 4; }
+.eco-node { cursor: pointer; }
+.eco-node .dot { fill: url(#eco-glass); }
+.eco-node:hover .dot { stroke: var(--accent); stroke-width: 2; }
+.eco-node.is-writing .dot { fill: url(#eco-hot); }
+.eco-node.is-writing text { font-weight: bold; }
+.eco-node .halo { fill: #ff9f3a; opacity: 0.22; }
+.eco-node.is-approaching .dot { fill: var(--paper); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.eco-node.is-approaching text { fill: var(--link); }
+.eco-node.is-forgetting .dot { opacity: 0.45; }
+.eco-node.is-forgetting text { fill: #b35600; }
+.eco-fog text { font-size: 10px; fill: var(--faint); }
+
+.cm-learn-mark.tone-warn { text-decoration: underline wavy #e0372c; text-underline-offset: 4px; text-decoration-skip-ink: none; }
+.cm-learn-mark.tone-accent, .cm-learn-mark.tone-approach { background: rgb(46 126 219 / 0.1); border-bottom: 2px dotted var(--accent); }
+.cm-learn-mark.tone-question { border-bottom: 2px dotted #7a5af0; }
+
+/* ---------- The belt: actions for the whole desk ---------- */
+
+.belt {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 20;
+  display: flex; align-items: center; gap: 2px; padding: 4px 6px;
+  background: linear-gradient(#ffffff, #eeeeee); border: 1px solid var(--line); border-radius: 20px;
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.16), inset 0 1px 0 #fff;
+}
+.theme-dark .belt { background: var(--chrome); box-shadow: 0 8px 22px rgb(0 0 0 / 0.5); }
+.belt-button { width: 34px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 14px; background: none; color: var(--ink); }
+.belt-button .svg-icon { width: 16px; height: 16px; }
+.belt-button:hover:not(:disabled) { background: rgb(46 126 219 / 0.12); }
+.belt-button.is-active { border-color: #2a5fa8; background: var(--gloss-blue); color: #04224a; }
+.belt-button:disabled { opacity: 0.35; }
+.belt-button.is-busy .svg-icon { animation: learn-pulse 1.2s ease-in-out infinite; color: var(--accent); }
+.belt-sep { width: 1px; height: 18px; background: var(--well-line); margin: 0 4px; }
+@keyframes learn-pulse { 50% { opacity: 0.3; } }
+
+.learn-status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 0; animation: learn-pulse 1.2s ease-in-out infinite; }
+.learn-status.is-error { color: #c0392b; cursor: pointer; }
+.learn-status.is-error::before { background: #c0392b; animation: none; }
+
+/* ---------- Ecosystem: the pill in the title bar and the sidebar pane ---------- */
+
+.eco-pill {
+  display: flex; align-items: center; gap: 6px; height: 22px; margin: auto 12px auto 0; padding: 0 10px; flex: none; max-width: 260px;
+  border: 1px solid var(--pill-line); border-radius: 11px; background: var(--pill-bg); font-size: 12px; color: var(--ink);
+}
+.eco-pill-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: radial-gradient(circle at 38% 30%, #e6f2ff, #5ea4f2 50%, #1f62c4); }
+.eco-pill-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eco-pill-level { font-weight: bold; color: #1f62c4; white-space: nowrap; }
+
+.state-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; margin-left: auto; }
+.state-dot.is-mastered { background: radial-gradient(circle at 38% 30%, #e6f2ff, #5ea4f2 50%, #1f62c4); }
+.state-dot.is-forgetting { background: radial-gradient(circle at 38% 30%, #e6f2ff, #5ea4f2 50%, #1f62c4); opacity: 0.4; }
+.state-dot.is-writing { background: radial-gradient(circle at 38% 30%, #fff, #ff9f3a 50%, #c25e00); }
+.state-dot.is-approaching { border: 1.5px dashed var(--accent); }
+.tree-item.is-active .state-dot { box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.85); }
+
+.eco-pane-head { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 8px; }
+.eco-pane-head select { width: 100%; }
+.eco-pane-list { flex: 1; overflow: auto; padding-bottom: 12px; }
+.eco-pane-group { font-size: 10px; font-weight: bold; letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); padding: 10px 14px 3px; }
+.tree-item.eco-item { padding-left: 14px; }
+.eco-pane-fog { font-size: 11px; color: var(--faint); padding: 10px 14px; }
+
+.setting-text { width: 240px; height: 24px; padding: 0 10px; border: 1px solid var(--gloss-border); border-radius: 12px; background: var(--paper); box-shadow: var(--inset); outline: none; }
+.setting-text:focus { outline: 3px solid rgb(74 144 230 / 0.5); }
+.setting-inline { display: flex; align-items: center; gap: 10px; }
+.setting-inline button { padding: 3px 14px; border-radius: 12px; border: 1px solid var(--gloss-border); background: var(--gloss); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); white-space: nowrap; }
+.setting-test-result { font-size: 11px; color: var(--muted); max-width: 260px; text-align: right; }

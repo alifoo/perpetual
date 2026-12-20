@@ -1,4 +1,5 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use tauri::Manager;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -10,7 +11,7 @@ struct Entry {
     is_dir: bool,
 }
 
-/// Um arquivo do cofre, com o texto quando é nota (para links, tags, propriedades e busca).
+/// A vault file, with its text when it is a note (for links, tags, properties and search).
 #[derive(Serialize)]
 struct VaultFile {
     path: String,
@@ -21,7 +22,7 @@ struct VaultFile {
     content: Option<String>,
 }
 
-/// Pastas que só atrapalham na árvore e no cofre.
+/// Folders that only get in the way in the tree and the vault.
 const SKIP: &[&str] = &["node_modules", "target", "dist"];
 const MAX_FILES: usize = 20_000;
 const MAX_NOTE_BYTES: u64 = 2 * 1024 * 1024;
@@ -32,15 +33,15 @@ fn hidden(name: &str) -> bool {
 
 #[tauri::command]
 fn read_file(path: String) -> Result<String, String> {
-    fs::read_to_string(&path).map_err(|e| format!("Não consegui abrir {path}: {e}"))
+    fs::read_to_string(&path).map_err(|e| format!("Could not open {path}: {e}"))
 }
 
 #[tauri::command]
 fn write_file(path: String, contents: String) -> Result<(), String> {
-    fs::write(&path, contents).map_err(|e| format!("Não consegui salvar {path}: {e}"))
+    fs::write(&path, contents).map_err(|e| format!("Could not save {path}: {e}"))
 }
 
-/// Cria um arquivo novo sem sobrescrever um que já exista.
+/// Creates a new file without overwriting an existing one.
 #[tauri::command]
 fn create_file(path: String, contents: String) -> Result<(), String> {
     fs::OpenOptions::new()
@@ -48,21 +49,21 @@ fn create_file(path: String, contents: String) -> Result<(), String> {
         .create_new(true)
         .open(&path)
         .and_then(|mut f| std::io::Write::write_all(&mut f, contents.as_bytes()))
-        .map_err(|e| format!("Não consegui criar {path}: {e}"))
+        .map_err(|e| format!("Could not create {path}: {e}"))
 }
 
 #[tauri::command]
 fn create_dir(path: String) -> Result<(), String> {
-    fs::create_dir_all(&path).map_err(|e| format!("Não consegui criar a pasta {path}: {e}"))
+    fs::create_dir_all(&path).map_err(|e| format!("Could not create the folder {path}: {e}"))
 }
 
-/// Renomeia ou move, sem sobrescrever o que já existe no destino.
+/// Renames or moves, without overwriting what already exists at the destination.
 #[tauri::command]
 fn rename_path(from: String, to: String) -> Result<(), String> {
     if Path::new(&to).exists() {
-        return Err(format!("Já existe {to}"));
+        return Err(format!("{to} already exists"));
     }
-    fs::rename(&from, &to).map_err(|e| format!("Não consegui renomear {from}: {e}"))
+    fs::rename(&from, &to).map_err(|e| format!("Could not rename {from}: {e}"))
 }
 
 #[tauri::command]
@@ -70,10 +71,10 @@ fn exists(path: String) -> bool {
     Path::new(&path).exists()
 }
 
-/// Conteúdo de uma pasta para a árvore: pastas primeiro, depois arquivos, em ordem alfabética.
+/// A folder's entries for the tree: folders first, then files, alphabetically.
 #[tauri::command]
 fn list_dir(path: String) -> Result<Vec<Entry>, String> {
-    let read = fs::read_dir(&path).map_err(|e| format!("Não consegui ler {path}: {e}"))?;
+    let read = fs::read_dir(&path).map_err(|e| format!("Could not read {path}: {e}"))?;
     let mut entries: Vec<Entry> = read
         .filter_map(Result::ok)
         .filter_map(|e| {
@@ -138,7 +139,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<VaultFile>) {
     }
 }
 
-/// Todos os arquivos do cofre (sem pastas ocultas), com o texto das notas.
+/// Every vault file (hidden folders skipped), with the text of the notes.
 #[tauri::command]
 async fn scan_vault(root: String) -> Vec<VaultFile> {
     let root = PathBuf::from(root);
@@ -147,7 +148,7 @@ async fn scan_vault(root: String) -> Vec<VaultFile> {
     out
 }
 
-/// Pasta do cofre do Obsidian que contém o arquivo (a primeira acima com `.obsidian`).
+/// The Obsidian vault folder holding the file (the first one above it with `.obsidian`).
 #[tauri::command]
 fn vault_root(path: String) -> Option<String> {
     let mut dir = Path::new(&path).parent();
@@ -160,10 +161,103 @@ fn vault_root(path: String) -> Option<String> {
     None
 }
 
-/// Arquivo passado na linha de comando (`folha notas.md`), usado ao abrir o app.
+/// File given on the command line (`folha notes.md`), opened at launch.
 #[tauri::command]
 fn initial_file() -> Option<String> {
     std::env::args().skip(1).find(|a| !a.starts_with('-'))
+}
+
+/// Where the knowledge index of a vault lives: the app's data folder, never inside the vault.
+fn knowledge_file(app: &tauri::AppHandle, root: &str) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("knowledge");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    let name: String = root.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    Ok(dir.join(format!("{name}.json")))
+}
+
+#[tauri::command]
+fn knowledge_load(app: tauri::AppHandle, root: String) -> Result<Option<String>, String> {
+    let file = knowledge_file(&app, &root)?;
+    Ok(fs::read_to_string(file).ok())
+}
+
+#[tauri::command]
+fn knowledge_save(app: tauri::AppHandle, root: String, data: String) -> Result<(), String> {
+    let file = knowledge_file(&app, &root)?;
+    let tmp = file.with_extension("json.tmp");
+    fs::write(&tmp, data).map_err(|e| format!("Could not save the knowledge index: {e}"))?;
+    fs::rename(&tmp, &file).map_err(|e| format!("Could not save the knowledge index: {e}"))
+}
+
+#[derive(Deserialize)]
+struct ClaudeRequest {
+    system: String,
+    prompt: String,
+    schema: String,
+    model: String,
+    cli: Option<String>,
+}
+
+/// The `claude` binary: the path from settings, else the usual install places, else PATH.
+fn claude_bin(custom: Option<String>) -> PathBuf {
+    if let Some(p) = custom.filter(|p| !p.trim().is_empty()) {
+        return PathBuf::from(p.trim());
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    [
+        format!("{home}/.local/bin/claude"),
+        format!("{home}/.claude/local/claude"),
+        "/opt/homebrew/bin/claude".to_string(),
+        "/usr/local/bin/claude".to_string(),
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .find(|p| p.is_file())
+    .unwrap_or_else(|| PathBuf::from("claude"))
+}
+
+const CLAUDE_TIMEOUT_SECS: u64 = 180;
+
+/// Runs one prompt through the local Claude Code CLI, with no tools, no settings, no MCP and no
+/// saved session, and returns the JSON that matches `schema`.
+#[tauri::command]
+async fn ai_claude(app: tauri::AppHandle, req: ClaudeRequest) -> Result<serde_json::Value, String> {
+    use tokio::io::AsyncWriteExt;
+    let cwd = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("ai");
+    fs::create_dir_all(&cwd).map_err(|e| e.to_string())?;
+    let bin = claude_bin(req.cli);
+    let mut child = tokio::process::Command::new(&bin)
+        .args(["-p", "--output-format", "json", "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"])
+        .args(["--model", &req.model, "--system-prompt", &req.system, "--json-schema", &req.schema])
+        .current_dir(&cwd)
+        .env_remove("CLAUDECODE")
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("Could not start Claude Code ({}): {e}", bin.display()))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(req.prompt.as_bytes()).await.map_err(|e| e.to_string())?;
+    }
+    let out = tokio::time::timeout(std::time::Duration::from_secs(CLAUDE_TIMEOUT_SECS), child.wait_with_output())
+        .await
+        .map_err(|_| format!("Claude Code took more than {CLAUDE_TIMEOUT_SECS}s"))?
+        .map_err(|e| e.to_string())?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let parsed: serde_json::Value = serde_json::from_str(stdout.trim()).map_err(|_| {
+        let err = String::from_utf8_lossy(&out.stderr);
+        format!("Claude Code failed: {}", if err.trim().is_empty() { stdout.trim() } else { err.trim() })
+    })?;
+    if parsed["is_error"].as_bool().unwrap_or(false) {
+        return Err(format!("Claude Code: {}", parsed["result"].as_str().unwrap_or("unknown error")));
+    }
+    if !parsed["structured_output"].is_null() {
+        return Ok(parsed["structured_output"].clone());
+    }
+    let text = parsed["result"].as_str().unwrap_or_default();
+    serde_json::from_str(text).map_err(|_| format!("Claude Code did not answer in JSON: {}", &text[..text.len().min(200)]))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -181,7 +275,10 @@ pub fn run() {
             list_dir,
             scan_vault,
             vault_root,
-            initial_file
+            initial_file,
+            knowledge_load,
+            knowledge_save,
+            ai_claude
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
