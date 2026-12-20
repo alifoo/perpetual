@@ -5,37 +5,62 @@ import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
+import { createEditor } from "./editor";
+import { applyTheme, saveSettings, settings, setupSettingsDialog } from "./settings";
+import { createTree, isMarkdown, MD_EXT } from "./tree";
 
 const empty = document.getElementById("empty") as HTMLParagraphElement;
 const view = document.getElementById("view") as HTMLElement;
-const editor = document.getElementById("editor") as HTMLTextAreaElement;
+const editorEl = document.getElementById("editor") as HTMLDivElement;
+const sidebar = document.getElementById("sidebar") as HTMLElement;
+const rootName = document.getElementById("root-name") as HTMLSpanElement;
+const treeEmpty = document.getElementById("tree-empty") as HTMLParagraphElement;
 
 const isMac = navigator.userAgent.includes("Mac");
-const MD_EXT = ["md", "markdown", "mdown", "txt"];
+const mod = isMac ? "⌘" : "Ctrl+";
 
 let path: string | null = null;
 let saved = "";
 let editing = false;
 
-empty.textContent = `${isMac ? "⌘" : "Ctrl+"}O para abrir um arquivo, ou arraste um .md para cá`;
+const editor = createEditor(editorEl, () => refreshTitle());
+const tree = createTree(document.getElementById("tree") as HTMLElement, (p) => load(p));
+
+empty.innerHTML = `${mod}O abre um arquivo<br>${mod}E começa um em branco`;
 
 const isDirty = () => editor.value !== saved;
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+const parentDir = (p: string) => p.replace(/[\\/][^\\/]*$/, "") || p;
 
 function refreshTitle() {
-  const name = path ? fileName(path) : editor.value ? "sem título" : "folha";
+  const name = path ? fileName(path) : editing ? "sem título" : "folha";
   getCurrentWindow().setTitle(isDirty() ? `${name} •` : name);
 }
 
 function render() {
-  const hasDoc = path !== null || editor.value !== "" || editing;
+  const hasDoc = path !== null || editing;
   empty.hidden = hasDoc;
   view.hidden = !hasDoc || editing;
-  editor.hidden = !hasDoc || !editing;
+  editorEl.hidden = !hasDoc || !editing;
   if (hasDoc && !editing) {
     view.innerHTML = DOMPurify.sanitize(marked.parse(editor.value, { async: false }));
   }
   refreshTitle();
+}
+
+async function setRoot(dir: string | null) {
+  settings.root = dir;
+  saveSettings();
+  rootName.textContent = dir ? fileName(dir) : "";
+  rootName.title = dir ?? "";
+  treeEmpty.hidden = dir !== null;
+  await tree.setRoot(dir);
+}
+
+function setSidebar(open: boolean) {
+  settings.sidebarOpen = open;
+  saveSettings();
+  sidebar.hidden = !open;
 }
 
 async function confirmDiscard(): Promise<boolean> {
@@ -44,28 +69,44 @@ async function confirmDiscard(): Promise<boolean> {
 }
 
 async function load(p: string) {
+  if (p === path) return;
   if (!(await confirmDiscard())) return;
   try {
     const text = await invoke<string>("read_file", { path: p });
     path = p;
     saved = text;
-    editor.value = text;
-    editing = false;
+    editor.set(text);
+    editing = settings.alwaysEdit;
     render();
-    window.scrollTo(0, 0);
+    document.getElementById("page")!.scrollTo(0, 0);
+    if (editing) editor.focus();
+    // Arquivo fora da pasta aberta: a árvore passa a mostrar a pasta dele.
+    if (!tree.root || !p.startsWith(tree.root)) await setRoot(parentDir(p));
+    await tree.setActive(p);
   } catch (e) {
     alert(String(e));
   }
 }
 
-async function openDialog() {
+async function openFileDialog() {
   const p = await open({ multiple: false, filters: [{ name: "Markdown", extensions: MD_EXT }] });
   if (typeof p === "string") await load(p);
 }
 
+async function openFolderDialog() {
+  const dir = await open({ directory: true, multiple: false });
+  if (typeof dir !== "string") return;
+  await setRoot(dir);
+  setSidebar(true);
+}
+
 async function saveFile() {
+  if (!path && !editing) return;
   if (!path) {
-    const p = await save({ filters: [{ name: "Markdown", extensions: ["md"] }] });
+    const p = await save({
+      defaultPath: tree.root ?? undefined,
+      filters: [{ name: "Markdown", extensions: ["md"] }],
+    });
     if (!p) return;
     path = p;
   }
@@ -73,6 +114,7 @@ async function saveFile() {
     await invoke("write_file", { path, contents: editor.value });
     saved = editor.value;
     refreshTitle();
+    await tree.setActive(path);
   } catch (e) {
     alert(String(e));
   }
@@ -84,26 +126,32 @@ function toggleEdit() {
   if (editing) editor.focus();
 }
 
-window.addEventListener("keydown", (e) => {
-  const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (!mod) return;
-  const key = e.key.toLowerCase();
-  if (key === "o") { e.preventDefault(); openDialog(); }
-  else if (key === "s") { e.preventDefault(); saveFile(); }
-  else if (key === "e") { e.preventDefault(); toggleEdit(); }
-});
+// Fase de captura: os atalhos do app valem mesmo com o cursor dentro do editor.
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!(isMac ? e.metaKey : e.ctrlKey)) return;
+    const key = e.key.toLowerCase();
+    const run = (fn: () => unknown) => {
+      e.preventDefault();
+      e.stopPropagation();
+      fn();
+    };
+    if (key === "o" && e.shiftKey) run(openFolderDialog);
+    else if (key === "o") run(openFileDialog);
+    else if (key === "s") run(saveFile);
+    else if (key === "e") run(toggleEdit);
+    else if (key === "b") run(() => setSidebar(!settings.sidebarOpen));
+    else if (key === ",") run(() => document.getElementById("open-settings")!.click());
+  },
+  true,
+);
 
-editor.addEventListener("input", refreshTitle);
+document.getElementById("toggle-sidebar")!.addEventListener("click", () => setSidebar(!settings.sidebarOpen));
+document.getElementById("open-folder")!.addEventListener("click", openFolderDialog);
+document.getElementById("open-folder-2")!.addEventListener("click", openFolderDialog);
 
-// Tab insere dois espaços em vez de sair do campo.
-editor.addEventListener("keydown", (e) => {
-  if (e.key !== "Tab") return;
-  e.preventDefault();
-  editor.setRangeText("  ", editor.selectionStart, editor.selectionEnd, "end");
-  refreshTitle();
-});
-
-// Links do documento abrem no navegador, não dentro do app.
+// Links do documento abrem no navegador; links para outro .md abrem no app.
 view.addEventListener("click", (e) => {
   const a = (e.target as HTMLElement).closest("a");
   if (!a) return;
@@ -111,11 +159,12 @@ view.addEventListener("click", (e) => {
   const href = a.getAttribute("href") ?? "";
   if (/^(https?:|mailto:)/i.test(href)) openUrl(href);
   else if (href.startsWith("#")) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+  else if (path && isMarkdown(href.split("#")[0])) load(`${parentDir(path)}/${decodeURIComponent(href.split("#")[0])}`);
 });
 
 getCurrentWebview().onDragDropEvent((event) => {
   if (event.payload.type !== "drop") return;
-  const file = event.payload.paths.find((p) => MD_EXT.includes(p.split(".").pop()?.toLowerCase() ?? ""));
+  const file = event.payload.paths.find(isMarkdown);
   if (file) load(file);
 });
 
@@ -123,7 +172,11 @@ getCurrentWindow().onCloseRequested(async (e) => {
   if (!(await confirmDiscard())) e.preventDefault();
 });
 
-invoke<string | null>("initial_file").then((p) => {
-  if (p) load(p);
+applyTheme();
+setupSettingsDialog();
+setSidebar(settings.sidebarOpen);
+setRoot(settings.root).then(async () => {
+  const p = await invoke<string | null>("initial_file");
+  if (p) await load(p);
   else render();
 });

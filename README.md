@@ -11,6 +11,9 @@ Abre um `.md` e mostra o texto formatado. Sem barra de ferramentas, sem menus: s
 | ⌘O | Abrir arquivo |
 | ⌘E | Alternar entre leitura e edição |
 | ⌘S | Salvar |
+| ⌘B | Mostrar ou esconder os arquivos |
+| ⌘⇧O | Abrir pasta na barra de arquivos |
+| ⌘, | Configurações |
 
 Também dá para arrastar um `.md` para a janela, ou abrir pelo terminal: `folha notas.md`.
 
@@ -27,6 +30,7 @@ Precisa de Rust e Node. No Linux, também das dependências do WebKitGTK ([lista
 
 ## Como é feito
 
-- `src-tauri/src/lib.rs`: três comandos, `read_file`, `write_file` e `initial_file` (arquivo passado na linha de comando).
-- `src/main.ts`: a tela. Markdown com `marked`, HTML limpo com `DOMPurify` antes de entrar na página (um `.md` pode trazer `<script>`).
+- `src-tauri/src/lib.rs`: quatro comandos, `read_file`, `write_file`, `list_dir` (árvore) e `initial_file` (arquivo passado na linha de comando).
+- `src/main.ts`: a tela. `src/editor.ts`: editor (CodeMirror). `src/tree.ts`: árvore de arquivos. `src/settings.ts`: tema e modo de edição, guardados no localStorage.
+- Na tela: Markdown com `marked`, HTML limpo com `DOMPurify` antes de entrar na página (um `.md` pode trazer `<script>`).
 - `src/styles.css`: uma coluna de leitura, tema claro e escuro conforme o sistema.
