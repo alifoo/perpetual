@@ -1,4 +1,5 @@
 import { kindOf } from "./kinds";
+import { resizableDialog } from "./resize";
 import { vault, type VaultFile } from "./vault";
 
 /** Scores a file for quick search: name before path, letters in order. */
@@ -42,6 +43,7 @@ export function openSwitcher(h: SwitcherHandlers) {
   let items: ({ file: VaultFile } | { create: string })[] = [];
   let sel = 0;
 
+  resizableDialog(bg.querySelector(".prompt") as HTMLElement, "switcher", { w: 380, h: 160 });
   const close = () => bg.remove();
 
   function draw() {

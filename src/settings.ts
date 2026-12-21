@@ -1,4 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { resizableDialog } from "./resize";
 
 export type Theme = "system" | "light" | "dark";
 export type AiProvider = "off" | "claude" | "local";
@@ -124,6 +125,7 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       </div>
     </div>`;
   const content = bg.querySelector(".vertical-tab-content") as HTMLElement;
+  resizableDialog(bg.querySelector(".modal") as HTMLElement, "settings", { w: 560, h: 360 });
   const close = () => {
     bg.remove();
     document.removeEventListener("keydown", onKey, true);

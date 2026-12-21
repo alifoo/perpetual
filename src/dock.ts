@@ -1,4 +1,5 @@
 import { icon } from "./icons";
+import { addResizeHandles } from "./resize";
 
 /**
  * The windows that go with a note, laid out like a small window manager in one of two modes.
@@ -55,7 +56,7 @@ const DEFAULT_W = 316;
 const STACK_KEY = "perpetual.stackWidth";
 const STACK_MIN = 260;
 const WIN_MIN_W = 240;
-const WIN_MAX_W = 640;
+const WIN_MAX_W = 1400;
 const WIN_MIN_H = 90;
 /** How much of a window stays on screen when the desk gets smaller than where it was put. */
 const KEEP_VISIBLE = 60;
@@ -112,10 +113,7 @@ export function createDock(locate: AnchorLocator, getMode: () => LayoutMode) {
     if (w.body) {
       w.body.classList.add("dock-body");
       el.append(w.body);
-      const grip = document.createElement("div");
-      grip.className = "dock-resize";
-      grip.onpointerdown = (e) => startResize(e, el, w.id);
-      el.append(grip);
+      addEdges(el, w.id);
     }
     el.onmouseenter = () => {
       hovered = w.id;
@@ -202,31 +200,33 @@ export function createDock(locate: AnchorLocator, getMode: () => LayoutMode) {
     el.classList.toggle("is-sized", !!m.size?.h);
   }
 
-  /** The resize corner: width and height while floating, height in the stack. */
-  function startResize(e: PointerEvent, el: HTMLElement, id: string) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
+  /**
+   * Every edge and corner resizes a floating window; the west and north ones move it too. In the
+   * stacked column only the lower edge works, and it sets the height.
+   */
+  function addEdges(el: HTMLElement, id: string) {
     const m = mem(id);
-    const start = el.getBoundingClientRect();
-    const floating = floats(m);
-    document.body.classList.add(floating ? "is-resizing-win" : "is-resizing-win-v");
-    const move = (ev: PointerEvent) => {
-      m.size = {
-        w: floating ? Math.round(Math.min(WIN_MAX_W, Math.max(WIN_MIN_W, start.width + ev.clientX - e.clientX))) : m.size?.w,
-        h: Math.round(Math.max(WIN_MIN_H, start.height + ev.clientY - e.clientY)),
-      };
-      applySize(el, m);
-      if (!floating) schedule();
-      else drawLines();
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      document.body.classList.remove("is-resizing-win", "is-resizing-win-v");
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    addResizeHandles(el, {
+      min: { w: WIN_MIN_W, h: WIN_MIN_H },
+      max: () => ({ w: WIN_MAX_W, h: (layer?.parentElement?.clientHeight ?? window.innerHeight) - 8 }),
+      begin: () => {
+        if (el.classList.contains("is-collapsed")) return false;
+        if (mode === "free") freeze();
+      },
+      start: () => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }),
+      apply: (b) => {
+        const floating = floats(m);
+        m.size = { w: floating ? b.w : m.size?.w, h: b.h };
+        if (floating) {
+          m.pos = { x: b.x, y: b.y };
+          el.style.left = `${b.x}px`;
+          el.style.top = `${b.y}px`;
+        }
+        applySize(el, m);
+        if (floating) drawLines();
+        else schedule();
+      },
+    });
   }
 
   /**
