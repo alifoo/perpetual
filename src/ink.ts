@@ -2,6 +2,25 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import { icon } from "./icons";
 import { inkEffects, inkRanges } from "./editor";
+import { forgetHand, handFont, handStats, learnLine, loadHand, onHandChange, setHandFont } from "./hand";
+import {
+  type Box,
+  FONTS,
+  INK,
+  type Layout,
+  PAGE_W,
+  ROW_H,
+  STRIDE,
+  TOP,
+  baselineOf,
+  currentPen,
+  drawStroke,
+  drawWord,
+  insertionFor,
+  layoutPage,
+  loadFonts,
+} from "./inkWrite";
+import { showMenu } from "./ui";
 
 /**
  * The ink page: a white ruled sheet to write on with a mouse or a pen tablet, beside the note
@@ -10,20 +29,17 @@ import { inkEffects, inkRanges } from "./editor";
  * that row wrote in the note before, so the words fill in letter by letter. The recognizer
  * decides where words break. What came from handwriting is underlined in blue in the note.
  *
- * Writing goes one way for now: typing in the note never draws on the page. When the person
- * edits a handwritten stretch, that stretch is theirs: the page stops rewriting it, and new
- * strokes on the same row start a new stretch after it.
+ * The rest of the note is written on the page too, by hand (inkWrite.ts): in one of three
+ * handwriting fonts at first, and more and more in the person's own letters as the page learns
+ * them from what they write (hand.ts). When the person edits a handwritten stretch in the note,
+ * that stretch is theirs: their strokes give way to the note's text, written like the rest, and
+ * new strokes on the same row start a new stretch.
  *
- * The strokes are kept with the text they became, which is what learning someone's handwriting
- * will need later.
+ * The strokes are kept with the text they became: what the page learns the handwriting from.
  */
 
 export type InkMode = "off" | "ink" | "split";
 
-/** Page units: the page is always this wide, and drawn scaled to the width it gets. */
-const PAGE_W = 820;
-const TOP = 36;
-const ROW_H = 56;
 /** Rendered for the recognizer at this many pixels per page unit. */
 const READ_SCALE = 2;
 
@@ -32,8 +48,16 @@ const READ_SCALE = 2;
  * pressure 0 to 1, and milliseconds since the stroke began. `at` is when it began (epoch ms).
  */
 type Stroke = { id: string; seg: string; row: number; at?: number; pts: number[] };
-const STRIDE = 4;
-type Seg = { id: string; row: number; text: string; from?: number; to?: number; detached?: boolean };
+/** A stretch written by hand: its row, its text, where it is in the note, and its words on the page. */
+type Seg = {
+  id: string;
+  row: number;
+  text: string;
+  from?: number;
+  to?: number;
+  detached?: boolean;
+  words?: { x0: number; x1: number }[] | null;
+};
 type InkNote = { strokes: Stroke[]; segs: Seg[] };
 type Store = { version: 2; notes: Record<string, InkNote> };
 
@@ -62,7 +86,6 @@ function persist() {
 }
 
 const noteOf = (rel: string): InkNote => (store.notes[rel] ??= { strokes: [], segs: [] });
-export const hasInk = (rel: string) => (store.notes[rel]?.strokes.length ?? 0) > 0;
 
 /** Follows renamed notes and folders. */
 export function moveInk(moves: Map<string, string>) {
@@ -138,6 +161,36 @@ export function markInkInHtml(root: HTMLElement, texts: string[]) {
 
 // ---------- Recognition ----------
 
+type Reading = { text: string; chars: { i: number; x: number; y: number; w: number; h: number }[] };
+
+/** Each word's left and right on the page, from the recognizer's boxes; null when one is missing. */
+function wordBoxes(r: Reading, ox: number): { x0: number; x1: number }[] | null {
+  const out: { x0: number; x1: number }[] = [];
+  const chars = [...r.text];
+  let i = 0;
+  while (i < chars.length) {
+    if (/\s/.test(chars[i] ?? " ")) {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < chars.length && !/\s/.test(chars[i] ?? " ")) i++;
+    const boxes = r.chars.filter((b) => b.i >= start && b.i < i);
+    if (!boxes.length) return null;
+    out.push({
+      x0: ox + Math.min(...boxes.map((b) => b.x)) / READ_SCALE,
+      x1: ox + Math.max(...boxes.map((b) => b.x + b.w)) / READ_SCALE,
+    });
+  }
+  return out;
+}
+
+/** Open ink pages, to write a note again on them when it changes. */
+const pages = new Set<() => void>();
+export function inkNoteChanged() {
+  for (const redo of pages) redo();
+}
+
 let warm: Promise<unknown> | null = null;
 const BLANK_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGP8////fwYkwMRABAAA//8DAP7Q6U4AAAAASUVORK5CYII=";
@@ -148,7 +201,8 @@ function warmUp(): Promise<unknown> {
   return warm;
 }
 
-function renderForReading(strokes: Stroke[]): string | null {
+/** The strokes as a black-on-white image for the recognizer, and the page point at its top left. */
+function renderForReading(strokes: Stroke[]): { png: string; ox: number; oy: number } | null {
   if (!strokes.length) return null;
   let x0 = Infinity;
   let y0 = Infinity;
@@ -173,44 +227,7 @@ function renderForReading(strokes: Stroke[]): string | null {
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.setTransform(READ_SCALE, 0, 0, READ_SCALE, (pad - x0) * READ_SCALE, (pad - y0) * READ_SCALE);
   for (const s of strokes) drawStroke(ctx, s.pts, "#111", 1);
-  return c.toDataURL("image/png");
-}
-
-// ---------- Drawing ----------
-
-const width = (p: number, k: number) => (1.4 + 2.2 * p) * k;
-
-function drawStroke(ctx: CanvasRenderingContext2D, pts: number[], color: string, k: number) {
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  if (pts.length <= STRIDE) {
-    ctx.beginPath();
-    ctx.arc(pts[0] ?? 0, pts[1] ?? 0, width(pts[2] ?? 0.5, k) / 2 + 0.4, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  for (let i = STRIDE; i < pts.length; i += STRIDE) {
-    ctx.beginPath();
-    ctx.lineWidth = width(((pts[i + 2] ?? 0.5) + (pts[i - STRIDE + 2] ?? 0.5)) / 2, k);
-    const px = pts[i - STRIDE] ?? 0;
-    const py = pts[i - STRIDE + 1] ?? 0;
-    const x = pts[i] ?? 0;
-    const y = pts[i + 1] ?? 0;
-    if (i >= 2 * STRIDE) {
-      // Through the midpoints, so the line is smooth rather than a polygon.
-      const mx0 = ((pts[i - 2 * STRIDE] ?? 0) + px) / 2;
-      const my0 = ((pts[i - 2 * STRIDE + 1] ?? 0) + py) / 2;
-      ctx.moveTo(mx0, my0);
-      ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
-      if (i + STRIDE >= pts.length) ctx.lineTo(x, y);
-    } else {
-      ctx.moveTo(px, py);
-      ctx.lineTo((px + x) / 2, (py + y) / 2);
-    }
-    ctx.stroke();
-  }
+  return { png: c.toDataURL("image/png"), ox: x0 - pad, oy: y0 - pad };
 }
 
 // ---------- The page ----------
@@ -229,6 +246,16 @@ export type InkHost = {
 let uid = 0;
 const newId = () => `${Date.now().toString(36)}${(++uid).toString(36)}`;
 
+const spanX = (pts: number[]) => {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  for (let i = 0; i < pts.length; i += STRIDE) {
+    x0 = Math.min(x0, pts[i] ?? 0);
+    x1 = Math.max(x1, pts[i] ?? 0);
+  }
+  return [x0, x1] as const;
+};
+
 export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; destroy: () => void } {
   const note = noteOf(rel);
   const el = document.createElement("div");
@@ -246,13 +273,40 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   const penBtn = tool("pen", "Pen", "pencil");
   const eraseBtn = tool("eraser", "Eraser: touch a stroke to remove it", "eraser");
   const undoBtn = tool("undo", "Undo the last stroke (⌘Z)", "undo");
+  const fontBtns = FONTS.map((f, i) => {
+    const b = document.createElement("button");
+    b.className = "ink-font";
+    b.textContent = "Aa";
+    b.style.fontFamily = `"${f.family}"`;
+    b.title = `Write the note in ${f.label} (${f.hint.toLowerCase()}) until the page knows your letters`;
+    b.onclick = () => setHandFont(i);
+    if (i === 0) b.classList.add("is-first");
+    bar.append(b);
+    return b;
+  });
   const status = document.createElement("span");
   status.className = "ink-status";
-  bar.append(status);
+  const handBtn = document.createElement("button");
+  handBtn.className = "ink-hand";
+  handBtn.title = "The page learns your letters, size and slant from what you write, and writes the note with them";
+  handBtn.onclick = () => {
+    const b = handBtn.getBoundingClientRect();
+    showMenu(b.left, b.bottom + 4, [{ label: "Forget my handwriting", danger: true, run: forgetHand }]);
+  };
+  bar.append(status, handBtn);
+  const surface = document.createElement("div");
+  surface.className = "ink-surface";
   const canvas = document.createElement("canvas");
   canvas.className = "ink-canvas";
-  el.append(bar, canvas);
+  surface.append(canvas);
+  el.append(bar, surface);
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+
+  const syncBar = () => {
+    fontBtns.forEach((b, i) => b.classList.toggle("is-on", i === handFont()));
+    const { letters } = handStats();
+    handBtn.textContent = letters ? `Your hand: ${letters} ${letters === 1 ? "letter" : "letters"}` : "Learning your hand";
+  };
 
   let erasing = false;
   const setTool = (erase: boolean) => {
@@ -265,55 +319,164 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   eraseBtn.onclick = () => setTool(true);
   setTool(false);
 
-  let scale = 1;
-  let rows = 12;
   const say = (text: string) => (status.textContent = text);
   say(warm ? "" : "Preparing handwriting recognition...");
   void warmUp().then(() => status.textContent === "Preparing handwriting recognition..." && say(""));
 
-  let drawnW = 0;
-  let drawnH = 0;
-  /** Fits the canvas to its width (one page unit = width / PAGE_W pixels) and redraws. */
-  function size() {
-    const w = canvas.getBoundingClientRect().width || el.clientWidth;
-    if (!w) return;
-    scale = w / PAGE_W;
-    const lastRow = note.strokes.reduce((m, s) => Math.max(m, s.row), 0);
-    const viewRows = Math.ceil((el.parentElement?.clientHeight ?? 800) / (ROW_H * scale));
-    rows = Math.max(rows, lastRow + 4, viewRows);
-    const h = (TOP + rows * ROW_H) * scale;
-    const dpr = window.devicePixelRatio || 1;
-    if (w !== drawnW || h !== drawnH) {
-      drawnW = w;
-      drawnH = h;
-      canvas.style.height = `${h}px`;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+  // ---------- Layout: the note written on the page ----------
+
+  /** CSS pixels per page unit. */
+  let k = 1;
+  let rows = 12;
+  let layout: Layout | null = null;
+  /** Segments whose strokes are on the page: written and still in the note, or still being read. */
+  let visible = new Set<string>();
+
+  function boxesFor(state: EditorState): { boxes: Box[]; live: Set<string> } {
+    const ranges = inkRanges(state);
+    const boxes: Box[] = [];
+    const live = new Set<string>();
+    for (const seg of note.segs) {
+      if (seg.detached) continue;
+      if (!seg.text) {
+        live.add(seg.id);
+        continue;
+      }
+      const r = ranges.find((x) => x.id === seg.id && !x.own);
+      if (!r || state.doc.sliceString(r.from, r.to) !== seg.text) continue;
+      let x0 = Infinity;
+      let x1 = -Infinity;
+      for (const s of note.strokes)
+        if (s.seg === seg.id) {
+          const [a, b] = spanX(s.pts);
+          x0 = Math.min(x0, a);
+          x1 = Math.max(x1, b);
+        }
+      if (!Number.isFinite(x0)) continue;
+      boxes.push({ id: seg.id, from: r.from, to: r.to, row: seg.row, x0, x1 });
+      live.add(seg.id);
     }
+    return { boxes, live };
+  }
+
+  /** Moves a handwritten stretch that the text before it pushed into. */
+  function moveSeg(id: string, dx: number, dy: number) {
+    const seg = note.segs.find((s) => s.id === id);
+    if (!seg) return;
+    const dr = Math.round(dy / ROW_H);
+    seg.row += dr;
+    if (seg.words) seg.words = seg.words.map((w) => ({ x0: w.x0 + dx, x1: w.x1 + dx }));
+    for (const s of note.strokes) {
+      if (s.seg !== id) continue;
+      s.row += dr;
+      for (let i = 0; i < s.pts.length; i += STRIDE) {
+        s.pts[i] = Math.round(((s.pts[i] ?? 0) + dx) * 10) / 10;
+        s.pts[i + 1] = Math.round(((s.pts[i + 1] ?? 0) + dy) * 10) / 10;
+      }
+    }
+  }
+
+  function relayout() {
+    const state = host.state();
+    if (!state || !el.isConnected) return;
+    const { boxes, live } = boxesFor(state);
+    layout = layoutPage(state.doc.toString(), boxes, currentPen());
+    visible = live;
+    let moved = false;
+    for (const it of layout.items)
+      if (it.kind === "box" && (it.dx || it.dy)) {
+        moveSeg(it.id, it.dx, it.dy);
+        moved = true;
+      }
+    if (moved) persist();
+    syncBar();
+    fit();
     redraw();
   }
+
+  let scheduled = 0;
+  const schedule = () => {
+    if (scheduled) return;
+    scheduled = requestAnimationFrame(() => {
+      scheduled = 0;
+      relayout();
+    });
+  };
+  pages.add(schedule);
+  const offHand = onHandChange(schedule);
+  void Promise.all([loadFonts(), loadHand()]).then(schedule);
+
+  /**
+   * The canvas covers only the visible part of the page (it sticks under the bar as the view
+   * scrolls); the page's full height is the height of the surface behind it.
+   */
+  function fit() {
+    const w = surface.clientWidth;
+    if (!w) return;
+    k = w / PAGE_W;
+    const lastStroke = note.strokes.reduce((m, s) => Math.max(m, s.row), 0);
+    const view = window.innerHeight;
+    rows = Math.max((layout?.rows ?? 0) + 6, lastStroke + 6, Math.ceil(view / (ROW_H * k)));
+    const h = (TOP + rows * ROW_H) * k;
+    surface.style.height = `${h}px`;
+    const ch = Math.min(h, view);
+    canvas.style.height = `${ch}px`;
+    const dpr = window.devicePixelRatio || 1;
+    const bw = Math.round(w * dpr);
+    const bh = Math.round(ch * dpr);
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
+    }
+  }
+
+  /** Page units from the top of the page to the top of the canvas. */
+  const viewTop = () => (canvas.getBoundingClientRect().top - surface.getBoundingClientRect().top) / k;
+  const toPageSpace = () => {
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, -viewTop() * k * dpr);
+  };
 
   function redraw() {
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+    toPageSpace();
+    const top = viewTop();
+    const bottom = top + canvas.height / dpr / k;
     ctx.strokeStyle = "rgba(40, 90, 170, 0.13)";
-    ctx.lineWidth = 1 / scale;
+    ctx.lineWidth = 1 / k;
     for (let r = 1; r <= rows; r++) {
       const y = TOP + r * ROW_H;
+      if (y < top - 2 || y > bottom + 2) continue;
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(PAGE_W, y);
       ctx.stroke();
     }
-    for (const s of note.strokes) drawStroke(ctx, s.pts, "#1b1f27", 1);
+    if (layout) {
+      const pen = currentPen();
+      for (const it of layout.items) {
+        if (it.kind !== "word") continue;
+        const base = baselineOf(it.row);
+        if (base + ROW_H < top || base - ROW_H * 2 > bottom) continue;
+        drawWord(ctx, pen, it.chars, it.x, base, it.size);
+      }
+    }
+    for (const s of note.strokes) {
+      if (!visible.has(s.seg)) continue;
+      if (TOP + (s.row + 2) * ROW_H < top || TOP + (s.row - 1) * ROW_H > bottom) continue;
+      drawStroke(ctx, s.pts, INK, 1);
+    }
+    if (current) drawStroke(ctx, current, INK, 1);
   }
 
   const toPage = (e: PointerEvent) => {
-    const b = canvas.getBoundingClientRect();
-    if (Math.abs(b.width - drawnW) > 0.5) size();
-    const k = b.width / PAGE_W;
+    const b = surface.getBoundingClientRect();
+    if (Math.abs(b.width / PAGE_W - k) > 0.001) {
+      fit();
+      redraw();
+    }
     return [(e.clientX - b.left) / k, (e.clientY - b.top) / k];
   };
   const pressure = (e: PointerEvent) => (e.pointerType === "pen" ? e.pressure || 0.5 : 0.5);
@@ -331,6 +494,20 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
 
   const pending = new Map<string, boolean>();
   const running = new Set<string>();
+  const learnTimers = new Map<string, number>();
+
+  /** Learns from a stretch once the person has stopped writing on it for a moment. */
+  function learnSoon(seg: Seg) {
+    clearTimeout(learnTimers.get(seg.id));
+    learnTimers.set(
+      seg.id,
+      window.setTimeout(() => {
+        if (running.has(seg.id) || seg.detached || !seg.text || !visible.has(seg.id)) return;
+        const strokes = note.strokes.filter((s) => s.seg === seg.id).map((s) => s.pts);
+        learnLine(`${rel}#${seg.id}`, seg.text, strokes, seg.words ?? null);
+      }, 1500),
+    );
+  }
 
   function recognize(seg: Seg) {
     if (running.has(seg.id)) {
@@ -339,7 +516,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     }
     running.add(seg.id);
     const strokes = note.strokes.filter((s) => s.seg === seg.id);
-    const png = renderForReading(strokes);
+    const image = renderForReading(strokes);
     const lang = host.language();
     const languages = lang === "English" ? ["en-US", "pt-BR"] : ["pt-BR", "en-US"];
     const done = () => {
@@ -349,19 +526,21 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
         recognize(seg);
       }
     };
-    if (!png) {
+    if (!image) {
       place(seg, "");
       done();
       return;
     }
     say("Reading...");
     void warmUp()
-      .then(() => invoke<string>("ink_recognize", { pngBase64: png, languages, words: host.words() }))
+      .then(() => invoke<Reading>("ink_recognize", { pngBase64: image.png, languages, words: host.words() }))
       .then(
-        (text) => {
-          const clean = text.replace(/\s+/g, " ").trim();
+        (r) => {
+          const clean = r.text.replace(/\s+/g, " ").trim();
           if (clean || !strokes.length) place(seg, clean);
+          seg.words = clean ? wordBoxes(r, image.ox) : null;
           say(clean ? `“${clean}”` : "");
+          if (clean) learnSoon(seg);
         },
         (e) => say(String(e)),
       )
@@ -375,9 +554,10 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     const r = state ? inkRanges(state).find((x) => x.id === seg.id) : undefined;
     host.apply({ effects: r ? inkEffects.set.of({ ...r, own: true }) : inkEffects.drop.of(seg.id) });
     persist();
+    schedule();
   }
 
-  /** Writes a segment's text into the note, where its row sits among the other rows. */
+  /** Writes a segment's text into the note: in place of its old text, or where its strokes sit among the note's lines. */
   function place(seg: Seg, text: string) {
     const state = host.state();
     if (!state || seg.detached) return;
@@ -389,7 +569,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
         return;
       }
       if (!text) {
-        // Every stroke of the row is gone: so is its text, with the break before it.
+        // Every stroke of the stretch is gone: so is its text, with the break before it.
         const before = state.doc.sliceString(Math.max(0, mine.from - 2), mine.from);
         const cut = before.endsWith("\n\n") ? 2 : before.endsWith("\n") || before.endsWith(" ") ? 1 : 0;
         host.apply({ changes: { from: mine.from - cut, to: mine.to, insert: "" }, effects: inkEffects.drop.of(seg.id) });
@@ -398,6 +578,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       }
       seg.text = text;
       persist();
+      schedule();
       return;
     }
     if (seg.text) {
@@ -406,34 +587,18 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       return;
     }
     if (!text) return;
-    const placed = note.segs
-      .map((s, i) => ({ s, i, r: ranges.find((x) => x.id === s.id) }))
-      .filter((x): x is { s: Seg; i: number; r: { id: string; from: number; to: number } } => !!x.r && x.s !== seg);
-    const before = placed.filter((x) => x.s.row <= seg.row).sort((a, b) => a.s.row - b.s.row || a.i - b.i).pop();
-    const after = placed.filter((x) => x.s.row > seg.row).sort((a, b) => a.s.row - b.s.row || a.i - b.i)[0];
-    let at: number;
-    let insert: string;
-    let start: number;
-    if (before) {
-      const sep = before.s.row === seg.row ? " " : seg.row - before.s.row === 1 ? "\n" : "\n\n";
-      at = before.r.to;
-      insert = sep + text;
-      start = at + sep.length;
-    } else if (after) {
-      const sep = after.s.row - seg.row === 1 ? "\n" : "\n\n";
-      at = after.r.from;
-      insert = text + sep;
-      start = at;
-    } else {
-      const doc = state.doc.toString();
-      const sep = !doc.trim() ? "" : doc.endsWith("\n\n") ? "" : doc.endsWith("\n") ? "\n" : "\n\n";
-      at = doc.length;
-      insert = sep + text;
-      start = at + sep.length;
-    }
-    host.apply({ changes: { from: at, insert }, effects: inkEffects.set.of({ id: seg.id, from: start, to: start + text.length }) });
+    const fresh = layoutPage(state.doc.toString(), boxesFor(state).boxes, currentPen());
+    let x0 = Infinity;
+    for (const s of note.strokes) if (s.seg === seg.id) x0 = Math.min(x0, spanX(s.pts)[0]);
+    const ins = insertionFor(fresh, seg.row, Number.isFinite(x0) ? x0 : 0);
+    const start = ins.at + ins.before.length;
+    host.apply({
+      changes: { from: ins.at, insert: ins.before + text + ins.after },
+      effects: inkEffects.set.of({ id: seg.id, from: start, to: start + text.length }),
+    });
     seg.text = text;
     persist();
+    schedule();
   }
 
   /** The stretch a new stroke on `row` belongs to: the row's current one, unless the note took it over. */
@@ -455,21 +620,12 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   let timers = new Map<string, number>();
   const soon = (seg: Seg) => {
     clearTimeout(timers.get(seg.id));
+    clearTimeout(learnTimers.get(seg.id));
     timers.set(seg.id, window.setTimeout(() => recognize(seg), 120));
   };
 
   /** The last stroke, to keep dots, crossings and letters with tails in the stretch being written. */
   let last: { seg: string; row: number; at: number; x0: number; x1: number } | null = null;
-
-  const spanX = (pts: number[]) => {
-    let x0 = Infinity;
-    let x1 = -Infinity;
-    for (let i = 0; i < pts.length; i += STRIDE) {
-      x0 = Math.min(x0, pts[i] ?? 0);
-      x1 = Math.max(x1, pts[i] ?? 0);
-    }
-    return [x0, x1] as const;
-  };
 
   /**
    * The row a stroke belongs to. Mostly where its middle sits, but a stroke made right after
@@ -498,8 +654,10 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     const [x0, x1] = spanX(pts);
     last = { seg: seg.id, row, at: Date.now(), x0, x1 };
     note.strokes.push({ id: newId(), seg: seg.id, row, at: startedAt, pts });
+    visible.add(seg.id);
     persist();
-    if (row + 3 >= rows) size();
+    if (row + 4 >= rows) fit();
+    redraw();
     soon(seg);
   }
 
@@ -516,8 +674,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   }
 
   undoBtn.onclick = () => {
-    const last = note.strokes[note.strokes.length - 1];
-    if (last) removeStrokes(new Set([last.id]));
+    const lastStroke = [...note.strokes].reverse().find((s) => visible.has(s.seg));
+    if (lastStroke) removeStrokes(new Set([lastStroke.id]));
   };
 
   // ---------- Pointer ----------
@@ -531,12 +689,14 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   const eraseAt = (x: number, y: number) => {
     const r = 10;
     const hit = new Set<string>();
-    for (const s of note.strokes)
+    for (const s of note.strokes) {
+      if (!visible.has(s.seg)) continue;
       for (let i = 0; i < s.pts.length; i += STRIDE)
         if (Math.hypot((s.pts[i] ?? 0) - x, (s.pts[i + 1] ?? 0) - y) < r) {
           hit.add(s.id);
           break;
         }
+    }
     removeStrokes(hit);
   };
 
@@ -555,9 +715,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     startedAt = Date.now();
     startStamp = e.timeStamp;
     current = [x ?? 0, y ?? 0, pressure(e), 0];
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
-    drawStroke(ctx, current, "#1b1f27", 1);
+    toPageSpace();
+    drawStroke(ctx, current, INK, 1);
   });
   canvas.addEventListener("pointermove", (e) => {
     if (erasingNow && e.buttons) {
@@ -579,16 +738,14 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
         Math.max(0, Math.round(ev.timeStamp - startStamp)),
       );
     }
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
-    drawStroke(ctx, current.slice(-4 * STRIDE), "#1b1f27", 1);
+    toPageSpace();
+    drawStroke(ctx, current.slice(-4 * STRIDE), INK, 1);
   });
   const end = () => {
     erasingNow = false;
     if (!current) return;
     const pts = current;
     current = null;
-    redraw();
     addStroke(pts);
   };
   canvas.addEventListener("pointerup", end);
@@ -604,23 +761,37 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     } else if (e.key === "e" && !e.metaKey && !e.ctrlKey) setTool(!erasing);
   };
   window.addEventListener("keydown", onKey);
-  // Only a change of width redraws: the height follows the writing, not the other way round.
+  let scrollFrame = 0;
+  const onScroll = () => {
+    if (scrollFrame || !el.isConnected) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      redraw();
+    });
+  };
+  document.addEventListener("scroll", onScroll, true);
+  // A change of width lays the page out again; the height follows the writing.
   let seenW = 0;
   const ro = new ResizeObserver(() => {
-    const w = canvas.getBoundingClientRect().width;
+    const w = surface.clientWidth;
     if (Math.abs(w - seenW) < 0.5) return;
     seenW = w;
-    requestAnimationFrame(size);
+    schedule();
   });
-  ro.observe(canvas);
-  requestAnimationFrame(size);
+  ro.observe(surface);
+  schedule();
 
   return {
     el,
     destroy() {
       ro.disconnect();
+      pages.delete(schedule);
+      offHand();
+      cancelAnimationFrame(scheduled);
       window.removeEventListener("keydown", onKey);
+      document.removeEventListener("scroll", onScroll, true);
       for (const t of timers.values()) clearTimeout(t);
+      for (const t of learnTimers.values()) clearTimeout(t);
       timers = new Map();
     },
   };

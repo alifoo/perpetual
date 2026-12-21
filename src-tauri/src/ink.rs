@@ -2,8 +2,26 @@
 //! (dark strokes on white) and gets the text back. On macOS this is Apple's Vision framework:
 //! on the computer, offline, in well under a second. Other systems answer with an error for now.
 
+/// What a row of handwriting says, and where each character of it is in the image
+/// (pixels, from the top left), so the page can tell which strokes made which letter.
+#[derive(serde::Serialize, Default)]
+pub struct Reading {
+    text: String,
+    chars: Vec<CharBox>,
+}
+
+#[derive(serde::Serialize)]
+pub struct CharBox {
+    /// Index of the character in `text`, counted in characters (not bytes).
+    i: usize,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
 #[tauri::command]
-pub async fn ink_recognize(png_base64: String, languages: Vec<String>, words: Vec<String>) -> Result<String, String> {
+pub async fn ink_recognize(png_base64: String, languages: Vec<String>, words: Vec<String>) -> Result<Reading, String> {
     let png = decode_base64(&png_base64)?;
     // The first request of a launch loads the model and has failed once in testing; one retry covers it.
     tokio::task::spawn_blocking(move || recognize(&png, &languages, &words).or_else(|_| recognize(&png, &languages, &words)))
@@ -11,13 +29,26 @@ pub async fn ink_recognize(png_base64: String, languages: Vec<String>, words: Ve
         .map_err(|e| e.to_string())?
 }
 
-#[cfg(target_os = "macos")]
-fn recognize(png: &[u8], languages: &[String], words: &[String]) -> Result<String, String> {
-    use objc2::rc::{autoreleasepool, Retained};
-    use objc2::AnyThread;
-    use objc2_foundation::{NSArray, NSData, NSDictionary, NSString};
-    use objc2_vision::{VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNRequestTextRecognitionLevel};
+/// Width and height from a PNG's header.
+fn png_size(png: &[u8]) -> Option<(f64, f64)> {
+    if png.len() < 24 || &png[1..4] != b"PNG" {
+        return None;
+    }
+    let w = u32::from_be_bytes(png[16..20].try_into().ok()?);
+    let h = u32::from_be_bytes(png[20..24].try_into().ok()?);
+    Some((w as f64, h as f64))
+}
 
+#[cfg(target_os = "macos")]
+fn recognize(png: &[u8], languages: &[String], words: &[String]) -> Result<Reading, String> {
+    use objc2::rc::{autoreleasepool, Retained};
+    use objc2::{msg_send, AnyThread};
+    use objc2_foundation::{NSArray, NSData, NSDictionary, NSError, NSRange, NSString};
+    use objc2_vision::{
+        VNImageRequestHandler, VNRecognizeTextRequest, VNRectangleObservation, VNRequest, VNRequestTextRecognitionLevel,
+    };
+
+    let (img_w, img_h) = png_size(png).unwrap_or((1.0, 1.0));
     autoreleasepool(|_| {
         let data = NSData::with_bytes(png);
         let handler = VNImageRequestHandler::initWithData_options(VNImageRequestHandler::alloc(), &data, &NSDictionary::new());
@@ -35,21 +66,50 @@ fn recognize(png: &[u8], languages: &[String], words: &[String]) -> Result<Strin
         let as_request: &VNRequest = &request;
         let requests = NSArray::from_slice(&[as_request]);
         handler.performRequests_error(&requests).map_err(|e| format!("Vision: {}", e.localizedDescription()))?;
-        let mut parts = Vec::new();
-        if let Some(results) = request.results() {
-            for obs in results.iter() {
-                let candidates = obs.topCandidates(1);
-                if let Some(best) = candidates.firstObject() {
-                    parts.push(best.string().to_string());
+        let mut out = Reading::default();
+        let mut count = 0usize;
+        let Some(results) = request.results() else { return Ok(out) };
+        for obs in results.iter() {
+            let candidates = obs.topCandidates(1);
+            let Some(best) = candidates.firstObject() else { continue };
+            let line = best.string().to_string();
+            if line.trim().is_empty() {
+                continue;
+            }
+            if !out.text.is_empty() {
+                out.text.push(' ');
+                count += 1;
+            }
+            let mut utf16 = 0usize;
+            for ch in line.chars() {
+                let len = ch.len_utf16();
+                if !ch.is_whitespace() {
+                    let range = NSRange::new(utf16, len);
+                    // boundingBoxForRange:error: is not in the generated bindings.
+                    let found: Result<Retained<VNRectangleObservation>, Retained<NSError>> =
+                        unsafe { msg_send![&*best, boundingBoxForRange: range, error: _] };
+                    if let Ok(rect) = found {
+                        let b = unsafe { rect.boundingBox() };
+                        out.chars.push(CharBox {
+                            i: count,
+                            x: b.origin.x * img_w,
+                            y: (1.0 - b.origin.y - b.size.height) * img_h,
+                            w: b.size.width * img_w,
+                            h: b.size.height * img_h,
+                        });
+                    }
                 }
+                utf16 += len;
+                count += 1;
+                out.text.push(ch);
             }
         }
-        Ok(parts.join(" ").trim().to_string())
+        Ok(out)
     })
 }
 
 #[cfg(not(target_os = "macos"))]
-fn recognize(_png: &[u8], _languages: &[String], _words: &[String]) -> Result<String, String> {
+fn recognize(_png: &[u8], _languages: &[String], _words: &[String]) -> Result<Reading, String> {
     Err("Handwriting recognition works on macOS for now.".into())
 }
 
@@ -88,8 +148,12 @@ mod tests {
             let (path, expected) = item.split_once('=').unwrap();
             let png = std::fs::read(path).unwrap();
             let t = std::time::Instant::now();
-            let text = super::recognize(&png, &["pt-BR".into(), "en-US".into()], &[]).unwrap();
-            println!("{expected:?} -> {text:?} in {} ms", t.elapsed().as_millis());
+            let r = super::recognize(&png, &["pt-BR".into(), "en-US".into()], &[]).unwrap();
+            println!("{expected:?} -> {:?} in {} ms", r.text, t.elapsed().as_millis());
+            let chars: Vec<char> = r.text.chars().collect();
+            for b in &r.chars {
+                println!("   {:?} x {:.0}..{:.0} y {:.0}..{:.0}", chars[b.i], b.x, b.x + b.w, b.y, b.y + b.h);
+            }
         }
     }
 }

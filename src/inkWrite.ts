@@ -1,0 +1,384 @@
+import "@fontsource-variable/caveat";
+import "@fontsource/kalam/400.css";
+import "@fontsource/patrick-hand";
+import { handFont, handStyle, pickGlyph } from "./hand";
+
+/**
+ * Writes a note by hand on the ink page: the markdown read as lines of text, laid out on the
+ * ruled rows, and each letter drawn in the person's own handwriting when it has been learned
+ * (hand.ts), or else in one of three handwriting fonts bent toward their size and slant.
+ *
+ * What the person wrote by hand is not redrawn: it stays as their strokes, a box the layout
+ * flows around. When text typed above pushes into it, the box moves down or right with it.
+ */
+
+/** Page units: the page is always this wide, and drawn scaled to the width it gets. */
+export const PAGE_W = 820;
+export const TOP = 36;
+export const ROW_H = 56;
+/** Four numbers a point in a stroke: x, y, pressure, milliseconds since the stroke began. */
+export const STRIDE = 4;
+export const LEFT = 44;
+export const RIGHT = PAGE_W - 40;
+export const INK = "#1b1f27";
+const INDENT = 26;
+
+/** Where letters sit on a row: just above its ruled line. */
+export const baselineOf = (row: number) => TOP + (row + 1) * ROW_H - 9;
+
+export const FONTS = [
+  { label: "Caveat", family: "Caveat Variable", hint: "Loose and joined" },
+  { label: "Kalam", family: "Kalam", hint: "Notebook" },
+  { label: "Patrick Hand", family: "Patrick Hand", hint: "Print" },
+];
+
+// ---------- Strokes ----------
+
+const width = (p: number, k: number) => (1.4 + 2.2 * p) * k;
+
+export function drawStroke(ctx: CanvasRenderingContext2D, pts: number[], color: string, k: number) {
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (pts.length <= STRIDE) {
+    ctx.beginPath();
+    ctx.arc(pts[0] ?? 0, pts[1] ?? 0, width(pts[2] ?? 0.5, k) / 2 + 0.4, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  for (let i = STRIDE; i < pts.length; i += STRIDE) {
+    ctx.beginPath();
+    ctx.lineWidth = width(((pts[i + 2] ?? 0.5) + (pts[i - STRIDE + 2] ?? 0.5)) / 2, k);
+    const px = pts[i - STRIDE] ?? 0;
+    const py = pts[i - STRIDE + 1] ?? 0;
+    const x = pts[i] ?? 0;
+    const y = pts[i + 1] ?? 0;
+    if (i >= 2 * STRIDE) {
+      // Through the midpoints, so the line is smooth rather than a polygon.
+      ctx.moveTo(((pts[i - 2 * STRIDE] ?? 0) + px) / 2, ((pts[i - 2 * STRIDE + 1] ?? 0) + py) / 2);
+      ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
+      if (i + STRIDE >= pts.length) ctx.lineTo(x, y);
+    } else {
+      ctx.moveTo(px, py);
+      ctx.lineTo((px + x) / 2, (py + y) / 2);
+    }
+    ctx.stroke();
+  }
+}
+
+// ---------- Fonts ----------
+
+const measure = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D;
+const xhCache = new Map<string, number>();
+const widthCache = new Map<string, number>();
+
+/** The x-height of a font as a share of its size. */
+function fontXh(family: string): number {
+  let r = xhCache.get(family);
+  if (r === undefined) {
+    measure.font = `100px "${family}"`;
+    r = measure.measureText("x").actualBoundingBoxAscent / 100 || 0.45;
+    xhCache.set(family, r);
+  }
+  return r;
+}
+
+/** Advance of a character at a font size of 1. */
+function fontWidth(family: string, c: string): number {
+  const key = `${family}\u0000${c}`;
+  let w = widthCache.get(key);
+  if (w === undefined) {
+    measure.font = `100px "${family}"`;
+    w = measure.measureText(c).width / 100;
+    widthCache.set(key, w);
+  }
+  return w;
+}
+
+let fontsLoading: Promise<void> | null = null;
+export function loadFonts(): Promise<void> {
+  fontsLoading ??= Promise.all(FONTS.map((f) => document.fonts.load(`40px "${f.family}"`, "aãçé")))
+    .then(() => {
+      xhCache.clear();
+      widthCache.clear();
+    })
+    .catch(() => {});
+  return fontsLoading;
+}
+
+// ---------- The pen ----------
+
+export type Pen = { X: number; slant: number; gap: number; space: number; family: string; xr: number };
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * The hand the page writes with now: the chosen font at first, moving toward the person's size,
+ * slant and spacing as more of their writing is learned (all of it after four lines).
+ */
+export function currentPen(): Pen {
+  const style = handStyle();
+  const t = style ? Math.min(1, style.n / 4) : 0;
+  const family = (FONTS[handFont()] ?? FONTS[0])?.family ?? "Kalam";
+  return {
+    X: lerp(17, clamp(style?.xh ?? 17, 10, 30), t),
+    slant: clamp(style?.slant ?? 0, -0.5, 0.5) * t,
+    gap: clamp(style?.gap ?? 0.12, -0.2, 0.8),
+    space: lerp(0.95, clamp(style?.space ?? 0.95, 0.4, 2.5), t),
+    family,
+    xr: fontXh(family),
+  };
+}
+
+/** A steady pseudo-random number in -1..1 for a place in the note, so a redraw looks the same. */
+const jitter = (n: number) => {
+  const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return (s - Math.floor(s)) * 2 - 1;
+};
+
+export type VChar = { c: string; off: number };
+
+/**
+ * The space a letter takes. Between two of the person's letters it is their own spacing; next
+ * to a font letter, a font-like gap, since font letters carry their spacing in their width.
+ */
+function advance(pen: Pen, ch: VChar, next: VChar | undefined, size: number): number {
+  const Xs = pen.X * size;
+  const g = pickGlyph(ch.c, ch.off);
+  if (g) return (g.adv + (next && pickGlyph(next.c, next.off) ? pen.gap : FONT_GAP)) * Xs;
+  return fontWidth(pen.family, ch.c) * (Xs / pen.xr);
+}
+const FONT_GAP = 0.1;
+
+export const wordWidth = (pen: Pen, chars: VChar[], size: number) => chars.reduce((w, ch, i) => w + advance(pen, ch, chars[i + 1], size), 0);
+const spaceWidth = (pen: Pen, size: number) => pen.space * pen.X * size;
+
+export function drawWord(ctx: CanvasRenderingContext2D, pen: Pen, chars: VChar[], x: number, base: number, size: number) {
+  const Xs = pen.X * size;
+  chars.forEach((ch, i) => {
+    const j = jitter(ch.off);
+    const g = pickGlyph(ch.c, ch.off);
+    if (g) {
+      for (const s of g.strokes) {
+        const pts: number[] = [];
+        for (let i = 0; i < s.length; i += 3) pts.push(x + (s[i] ?? 0) * Xs, base + ((s[i + 1] ?? 0) + j * 0.03) * Xs, s[i + 2] ?? 0.5, 0);
+        drawStroke(ctx, pts, INK, size);
+      }
+      x += advance(pen, ch, chars[i + 1], size);
+      return;
+    }
+    const px = (Xs / pen.xr) * (1 + j * 0.03);
+    ctx.save();
+    ctx.translate(x, base + j * 0.04 * Xs);
+    if (pen.slant) ctx.transform(1, 0, -pen.slant, 1, 0, 0);
+    ctx.font = `${px}px "${pen.family}"`;
+    ctx.fillStyle = INK;
+    ctx.fillText(ch.c, 0, 0);
+    ctx.restore();
+    x += advance(pen, ch, chars[i + 1], size);
+  });
+}
+
+// ---------- Reading the markdown ----------
+
+type Line = { from: number; to: number; chars: VChar[]; size: number; indent: number; blank: boolean };
+
+const HEADING_SIZE = [1.5, 1.3, 1.15, 1.08, 1.04, 1];
+
+/** The visible characters of one markdown line, each with its place in the note. */
+function inline(text: string, base: number, out: VChar[]) {
+  let i = 0;
+  const push = (from: number, to: number) => {
+    for (let k = from; k < to; k++) out.push({ c: text[k] ?? "", off: base + k });
+  };
+  while (i < text.length) {
+    const rest = text.slice(i);
+    let m: RegExpMatchArray | null;
+    if ((m = rest.match(/^!\[\[[^\]]*\]\]/)) || (m = rest.match(/^!\[[^\]]*\]\([^)]*\)/)) || (m = rest.match(/^<\/?[a-zA-Z][^>]*>/))) {
+      i += m[0].length;
+    } else if ((m = rest.match(/^\[\[([^\]|#]*)(#[^\]|]*)?(\|([^\]]*))?\]\]/))) {
+      const alias = m[4];
+      const start = alias !== undefined ? i + m[0].length - 2 - alias.length : i + 2;
+      push(start, start + (alias ?? m[1] ?? "").length);
+      i += m[0].length;
+    } else if ((m = rest.match(/^\[([^\]]+)\]\([^)]*\)/))) {
+      push(i + 1, i + 1 + (m[1] ?? "").length);
+      i += m[0].length;
+    } else if ((m = rest.match(/^(\*\*|__|~~|==|`|\*)/))) {
+      i += m[0].length;
+    } else {
+      push(i, i + 1);
+      i++;
+    }
+  }
+}
+
+function readLines(doc: string): { lines: Line[]; bodyStart: number } {
+  const lines: Line[] = [];
+  let off = 0;
+  let bodyStart = 0;
+  const raw = doc.split("\n");
+  let k = 0;
+  if (raw[0] === "---") {
+    const end = raw.indexOf("---", 1);
+    if (end > 0) {
+      for (; k <= end; k++) off += (raw[k] ?? "").length + 1;
+      bodyStart = Math.min(off, doc.length);
+    }
+  }
+  let fence = false;
+  for (; k < raw.length; k++) {
+    const text = raw[k] ?? "";
+    const from = off;
+    off += text.length + 1;
+    const line: Line = { from, to: from + text.length, chars: [], size: 1, indent: 0, blank: false };
+    if (/^\s*(```|~~~)/.test(text)) {
+      fence = !fence;
+      continue;
+    }
+    if (fence) {
+      inline(text.replace(/[`*]/g, " "), from, line.chars);
+      lines.push(line);
+      continue;
+    }
+    if (!text.trim() || /^\s*(\*\*\*|---|___)\s*$/.test(text)) {
+      line.blank = true;
+      lines.push(line);
+      continue;
+    }
+    let i = 0;
+    const lead = text.match(/^\s*/)?.[0].length ?? 0;
+    line.indent = Math.floor(lead / 2);
+    i = lead;
+    let m: RegExpMatchArray | null;
+    while ((m = text.slice(i).match(/^>\s?/))) {
+      line.indent++;
+      i += m[0].length;
+    }
+    if ((m = text.slice(i).match(/^\[![\w-]+\][-+]?\s*/))) i += m[0].length;
+    if ((m = text.slice(i).match(/^(#{1,6})\s+/))) {
+      line.size = HEADING_SIZE[(m[1]?.length ?? 1) - 1] ?? 1;
+      i += m[0].length;
+    } else if ((m = text.slice(i).match(/^[-*+]\s+(\[[ xX]\]\s+)?/))) {
+      line.chars.push({ c: "•", off: from + i }, { c: " ", off: from + i + 1 });
+      i += m[0].length;
+    }
+    inline(text.slice(i), from + i, line.chars);
+    lines.push(line);
+  }
+  return { lines, bodyStart };
+}
+
+// ---------- Layout ----------
+
+/** What the person wrote by hand: where its text is in the note and where its strokes are. */
+export type Box = { id: string; from: number; to: number; row: number; x0: number; x1: number };
+
+export type Placed =
+  | { kind: "word"; line: number; row: number; x: number; w: number; size: number; chars: VChar[]; end: number }
+  | { kind: "box"; line: number; row: number; x: number; w: number; id: string; end: number; dx: number; dy: number };
+
+export type Layout = { items: Placed[]; lines: { to: number; lastRow: number }[]; rows: number; bodyStart: number };
+
+export function layoutPage(doc: string, boxes: Box[], pen: Pen): Layout {
+  const { lines, bodyStart } = readLines(doc);
+  const items: Placed[] = [];
+  const lineInfo: Layout["lines"] = [];
+  let row = 0;
+  let blankBefore = true;
+  for (const line of lines) {
+    if (line.blank) {
+      if (!blankBefore) row++;
+      blankBefore = true;
+      lineInfo.push({ to: line.to, lastRow: row - 1 });
+      continue;
+    }
+    const li = lineInfo.length;
+    const here = boxes.filter((b) => b.from >= line.from && b.to <= line.to).sort((a, b) => a.from - b.from);
+    const left = LEFT + line.indent * INDENT;
+    let x = left;
+    let any = false;
+    const space = spaceWidth(pen, line.size);
+    const word = (chars: VChar[]) => {
+      if (!chars.length) return;
+      const w = wordWidth(pen, chars, line.size);
+      if (any && x + w > RIGHT && x > left) {
+        row++;
+        x = left;
+      }
+      const last = chars[chars.length - 1];
+      items.push({ kind: "word", line: li, row, x, w, size: line.size, chars, end: (last?.off ?? 0) + 1 });
+      x += w + space;
+      any = true;
+    };
+    const box = (b: Box) => {
+      const w = b.x1 - b.x0;
+      let at = { row: b.row, x: b.x0 };
+      if (!any && b.row < row) at = { row, x: b.x0 };
+      else if (any && (b.row < row || (b.row === row && b.x0 < x - 2))) {
+        if (x + w > RIGHT) {
+          row++;
+          x = left;
+        }
+        at = { row, x };
+      }
+      row = at.row;
+      items.push({ kind: "box", line: li, row, x: at.x, w, id: b.id, end: b.to, dx: at.x - b.x0, dy: (at.row - b.row) * ROW_H });
+      x = at.x + w + space;
+      any = true;
+    };
+    let chars: VChar[] = [];
+    let bi = 0;
+    for (const ch of line.chars) {
+      while (bi < here.length && (here[bi]?.from ?? 0) <= ch.off) {
+        word(chars);
+        chars = [];
+        const b = here[bi++];
+        if (b) box(b);
+      }
+      const inBox = here.some((b) => ch.off >= b.from && ch.off < b.to);
+      if (inBox) continue;
+      if (ch.c === " " || ch.c === "\t") {
+        word(chars);
+        chars = [];
+      } else chars.push(ch);
+    }
+    word(chars);
+    while (bi < here.length) {
+      const b = here[bi++];
+      if (b) box(b);
+    }
+    lineInfo.push({ to: line.to, lastRow: row });
+    if (any) {
+      row++;
+      blankBefore = false;
+    }
+  }
+  return { items, lines: lineInfo, rows: row, bodyStart };
+}
+
+/**
+ * Where text written by hand at (row, x) goes in the note: after whatever the page shows just
+ * before that spot, on the same line when it is on the same row, as a new line or paragraph
+ * when it is below.
+ */
+export function insertionFor(layout: Layout, row: number, x: number): { at: number; before: string; after: string } {
+  const { items } = layout;
+  let prev = -1;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it && (it.row < row || (it.row === row && it.x < x))) prev = i;
+  }
+  const next = items[prev + 1];
+  const gap = (a: number, b: number) => (b - a <= 0 ? " " : b - a === 1 ? "\n" : "\n\n");
+  if (prev < 0) return { at: layout.bodyStart, before: "", after: next ? gap(row, next.row) : "" };
+  const p = items[prev];
+  if (!p) return { at: layout.bodyStart, before: "", after: "" };
+  if (p.row === row) return { at: p.end, before: " ", after: "" };
+  const lastOfLine = !next || next.line !== p.line;
+  if (!lastOfLine) return { at: p.end, before: " ", after: "" };
+  const line = layout.lines[p.line];
+  return { at: line?.to ?? p.end, before: gap(line?.lastRow ?? p.row, row), after: "" };
+}

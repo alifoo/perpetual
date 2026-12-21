@@ -19,7 +19,7 @@ import { icon, type IconName } from "./icons";
 import { ALL_EXT, baseName, extOf, fileName, isText, joinPath, type Kind, kindOf, parentDir, relTo } from "./kinds";
 import { renderMarkdown } from "./markdown";
 import { createSearch } from "./search";
-import { captureInk, createInkPage, inkMarksFor, inkTexts, type InkMode, loadInk, markInkInHtml, moveInk } from "./ink";
+import { captureInk, createInkPage, inkMarksFor, inkNoteChanged, inkTexts, type InkMode, loadInk, markInkInHtml, moveInk } from "./ink";
 import { createGithubRepo, onSyncChange, startSync, syncInfo, syncNow, syncOn, syncState } from "./sync";
 import {
   currentEcosystem,
@@ -665,6 +665,7 @@ function onEdit() {
   if (!tab) return;
   pullFromEditor(tab);
   scheduleSave(tab);
+  inkNoteChanged();
 }
 
 /** Saves a tab a moment after its last change, and refreshes what depends on its text. */

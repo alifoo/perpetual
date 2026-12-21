@@ -21,7 +21,7 @@ Download and install: [INSTALL.md](INSTALL.md) or [tryperpetual.app](https://try
 - AI that reads each note when you open or change it, through the [Claude Code](https://claude.com/claude-code) command on your computer or any local model with an OpenAI-compatible server (llama.cpp, Ollama, LM Studio). It can also be off.
 - "Review with AI" (⌘⇧R) checks a note for mistakes and asks you questions about it.
 - Sync between computers through git and a private GitHub repository (Settings, Sync).
-- Handwriting (⌘⇧H): write with a mouse or pen tablet on a page beside the note, and each line becomes text in the note as you write, underlined in blue. Recognition runs on your computer through Apple Vision, so for now it works on macOS only.
+- Handwriting (⌘⇧H): a page beside the note, or in its place, where the note is written by hand. Write on it with a mouse or pen tablet and each line becomes text in the note as you write, underlined in blue. The rest of the note starts in one of three handwriting fonts and moves to your own letters, size and slant as the page learns them from what you write. Recognition runs on your computer through Apple Vision, so for now it works on macOS only.
 
 ## Build from source
 

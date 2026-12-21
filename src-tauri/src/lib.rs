@@ -240,6 +240,26 @@ fn ink_save(app: tauri::AppHandle, root: String, data: String) -> Result<(), Str
     fs::rename(&tmp, &file).map_err(|e| format!("Could not save the handwriting: {e}"))
 }
 
+/// The person's handwriting, learned on the ink page: one file for every vault.
+fn hand_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("ink");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    Ok(dir.join("hand.json"))
+}
+
+#[tauri::command]
+fn hand_load(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    Ok(fs::read_to_string(hand_file(&app)?).ok())
+}
+
+#[tauri::command]
+fn hand_save(app: tauri::AppHandle, data: String) -> Result<(), String> {
+    let file = hand_file(&app)?;
+    let tmp = file.with_extension("json.tmp");
+    fs::write(&tmp, data).map_err(|e| format!("Could not save the handwriting: {e}"))?;
+    fs::rename(&tmp, &file).map_err(|e| format!("Could not save the handwriting: {e}"))
+}
+
 #[derive(Deserialize)]
 struct ClaudeRequest {
     system: String,
@@ -335,6 +355,8 @@ pub fn run() {
             ink::ink_recognize,
             ink_load,
             ink_save,
+            hand_load,
+            hand_save,
             sync::sync_info,
             sync::sync_now,
             sync::sync_create_github
