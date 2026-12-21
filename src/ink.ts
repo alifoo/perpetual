@@ -192,12 +192,32 @@ export function inkNoteChanged() {
 }
 
 let warm: Promise<unknown> | null = null;
-const BLANK_PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGP8////fwYkwMRABAAA//8DAP7Q6U4AAAAASUVORK5CYII=";
+let warmDone = false;
 
-/** The first recognition loads the model, which can take a while; do it before anyone writes. */
+/**
+ * The first recognition after the computer starts loads Vision's model, which takes up to half a
+ * minute; do it on a real image of a word as soon as the page opens, before anyone writes. A tiny
+ * blank image is refused before the model loads, so it would not warm anything.
+ */
 function warmUp(): Promise<unknown> {
-  warm ??= invoke("ink_recognize", { pngBase64: BLANK_PNG, languages: ["pt-BR", "en-US"], words: [] }).catch(() => null);
+  if (!warm) {
+    const c = document.createElement("canvas");
+    c.width = 320;
+    c.height = 110;
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = "#111";
+      ctx.font = "italic 64px Georgia, serif";
+      ctx.fillText("notes", 24, 76);
+    }
+    warm = invoke("ink_recognize", { pngBase64: c.toDataURL("image/png"), languages: ["pt-BR", "en-US"], words: [] })
+      .catch(() => null)
+      .then(() => {
+        warmDone = true;
+      });
+  }
   return warm;
 }
 
@@ -320,8 +340,9 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   setTool(false);
 
   const say = (text: string) => (status.textContent = text);
-  say(warm ? "" : "Preparing handwriting recognition...");
-  void warmUp().then(() => status.textContent === "Preparing handwriting recognition..." && say(""));
+  const LOADING = "Loading handwriting recognition, the first time takes a moment...";
+  if (!warmDone) say(LOADING);
+  void warmUp().then(() => status.textContent === LOADING && say(""));
 
   // ---------- Layout: the note written on the page ----------
 
@@ -531,7 +552,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       done();
       return;
     }
-    say("Reading...");
+    say(warmDone ? "Reading..." : LOADING);
     void warmUp()
       .then(() => invoke<Reading>("ink_recognize", { pngBase64: image.png, languages, words: host.words() }))
       .then(
@@ -774,12 +795,14 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   let seenW = 0;
   const ro = new ResizeObserver(() => {
     const w = surface.clientWidth;
-    if (Math.abs(w - seenW) < 0.5) return;
+    if (Math.abs(w - seenW) < 1) return;
     seenW = w;
     schedule();
   });
   ro.observe(surface);
   schedule();
+  // Stretches left unread (the app closed, or reading failed) are read again when the page opens.
+  for (const seg of note.segs) if (!seg.text && !seg.detached && note.strokes.some((st) => st.seg === seg.id)) soon(seg);
 
   return {
     el,

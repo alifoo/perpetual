@@ -148,7 +148,8 @@ mod tests {
             let (path, expected) = item.split_once('=').unwrap();
             let png = std::fs::read(path).unwrap();
             let t = std::time::Instant::now();
-            let r = super::recognize(&png, &["pt-BR".into(), "en-US".into()], &[]).unwrap();
+            let words: Vec<String> = std::env::var("INK_WORDS").map(|w| w.split('|').map(String::from).collect()).unwrap_or_default();
+            let r = super::recognize(&png, &["pt-BR".into(), "en-US".into()], &words).unwrap();
             println!("{expected:?} -> {:?} in {} ms", r.text, t.elapsed().as_millis());
             let chars: Vec<char> = r.text.chars().collect();
             for b in &r.chars {
