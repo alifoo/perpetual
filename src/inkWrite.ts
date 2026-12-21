@@ -2,6 +2,7 @@ import "@fontsource-variable/caveat";
 import "@fontsource/kalam/400.css";
 import "@fontsource/patrick-hand";
 import { handFont, handStyle, pickGlyph } from "./hand";
+import { lineWidth } from "./brush";
 
 /**
  * Writes a note by hand on the ink page: the markdown read as lines of text, laid out on the
@@ -34,7 +35,7 @@ export const FONTS = [
 
 // ---------- Strokes ----------
 
-const width = (p: number, k: number) => (1.4 + 2.2 * p) * k;
+const width = lineWidth;
 
 export function drawStroke(ctx: CanvasRenderingContext2D, pts: number[], color: string, k: number) {
   ctx.strokeStyle = color;

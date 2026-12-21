@@ -21,6 +21,7 @@ import {
   loadFonts,
 } from "./inkWrite";
 import { showMenu } from "./ui";
+import { brush, finishStroke, setBrush, speedPressure, Stabilizer } from "./brush";
 
 /**
  * The ink page: a white ruled sheet to write on with a mouse or a pen tablet, beside the note
@@ -246,7 +247,9 @@ function renderForReading(strokes: Stroke[]): { png: string; ox: number; oy: num
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.setTransform(READ_SCALE, 0, 0, READ_SCALE, (pad - x0) * READ_SCALE, (pad - y0) * READ_SCALE);
-  for (const s of strokes) drawStroke(ctx, s.pts, "#111", 1);
+  // Recognition reads an even line: hairline ends and light touches are thickened, so the brush's
+  // look never changes what the page reads.
+  for (const s of strokes) drawStroke(ctx, s.pts.map((v, i) => (i % STRIDE === 2 ? Math.max(v, 0.45) : v)), "#111", 1);
   return { png: c.toDataURL("image/png"), ox: x0 - pad, oy: y0 - pad };
 }
 
@@ -276,6 +279,35 @@ const spanX = (pts: number[]) => {
   return [x0, x1] as const;
 };
 
+/**
+ * A shaky handwritten loop drawn through the brush, so the settings can be judged before writing.
+ * The tremor is fixed (a seeded wobble), so the sample changes only with the settings.
+ */
+function drawSample(c: HTMLCanvasElement, b: ReturnType<typeof brush>) {
+  const g = c.getContext("2d");
+  if (!g) return;
+  const scale = c.width / 220;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2;
+  const stab = new Stabilizer(b.stabilize);
+  const raw: number[] = [];
+  const n = 150;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const x = 14 + t * 190 + Math.sin(t * Math.PI * 6) * 9;
+    const y = 30 - Math.cos(t * Math.PI * 6) * 14 + t * 2;
+    const [sx, sy] = stab.push(x + rnd() * 1.6, y + rnd() * 1.6);
+    const speed = Math.abs(Math.cos(t * Math.PI * 6));
+    raw.push(sx, sy, b.pressure ? 0.25 + 0.6 * (1 - speed) * (0.6 + 0.4 * Math.sin(t * Math.PI)) : 0.5, i * 8);
+  }
+  for (const [x, y] of stab.flush()) raw.push(x, y, raw[raw.length - 2] ?? 0.5, n * 8);
+  drawStroke(g, finishStroke(raw, b), INK, 1);
+}
+
 export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; destroy: () => void } {
   const note = noteOf(rel);
   const el = document.createElement("div");
@@ -293,6 +325,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   const penBtn = tool("pen", "Pen", "pencil");
   const eraseBtn = tool("eraser", "Eraser: touch a stroke to remove it", "eraser");
   const undoBtn = tool("undo", "Undo the last stroke (⌘Z)", "undo");
+  const brushBtn = tool("brush", "Brush: stabilization and pressure", "brush");
+  brushBtn.onclick = () => openBrushPanel(brushBtn);
   const fontBtns = FONTS.map((f, i) => {
     const b = document.createElement("button");
     b.className = "ink-font";
@@ -321,6 +355,51 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   surface.append(canvas);
   el.append(bar, surface);
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+
+  /** The brush settings, under the brush button, with a sample line that redraws as they change. */
+  function openBrushPanel(anchor: HTMLElement) {
+    document.querySelector(".ink-brush-panel")?.remove();
+    const panel = document.createElement("div");
+    panel.className = "ink-brush-panel";
+    panel.innerHTML = `
+      <canvas class="ink-brush-sample" width="440" height="110"></canvas>
+      <label class="ink-brush-row"><span>Stabilization</span><b class="ink-brush-value"></b></label>
+      <input type="range" min="0" max="10" step="1" class="ink-brush-range">
+      <label class="ink-brush-check"><input type="checkbox" data-k="pressure"><span>Thinner where you press lighter</span></label>
+      <label class="ink-brush-check"><input type="checkbox" data-k="taper"><span>Tapered ends</span></label>`;
+    const sample = panel.querySelector("canvas") as HTMLCanvasElement;
+    const range = panel.querySelector(".ink-brush-range") as HTMLInputElement;
+    const value = panel.querySelector(".ink-brush-value") as HTMLElement;
+    const sync = () => {
+      const b = brush();
+      range.value = String(b.stabilize);
+      value.textContent = b.stabilize === 0 ? "Off" : String(b.stabilize);
+      for (const c of panel.querySelectorAll<HTMLInputElement>("input[type=checkbox]")) c.checked = !!b[c.dataset.k as "pressure" | "taper"];
+      drawSample(sample, b);
+    };
+    range.oninput = () => {
+      setBrush({ stabilize: Number(range.value) });
+      sync();
+    };
+    for (const c of panel.querySelectorAll<HTMLInputElement>("input[type=checkbox]"))
+      c.onchange = () => {
+        setBrush({ [c.dataset.k as string]: c.checked });
+        sync();
+      };
+    document.body.append(panel);
+    const r = anchor.getBoundingClientRect();
+    panel.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - panel.offsetWidth - 8))}px`;
+    panel.style.top = `${r.bottom + 6}px`;
+    sync();
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key !== "Escape" : panel.contains(e.target as Node) || anchor.contains(e.target as Node)) return;
+      panel.remove();
+      window.removeEventListener("pointerdown", close, true);
+      window.removeEventListener("keydown", close, true);
+    };
+    window.addEventListener("pointerdown", close, true);
+    window.addEventListener("keydown", close, true);
+  }
 
   const syncBar = () => {
     fontBtns.forEach((b, i) => b.classList.toggle("is-on", i === handFont()));
@@ -500,7 +579,21 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     }
     return [(e.clientX - b.left) / k, (e.clientY - b.top) / k];
   };
-  const pressure = (e: PointerEvent) => (e.pointerType === "pen" ? e.pressure || 0.5 : 0.5);
+  // A pen's own pressure when it has one; otherwise speed stands in, smoothed so the width
+  // swells and thins gradually instead of jumping with every uneven mouse event.
+  let simulated = 0.6;
+  let lastMove: { x: number; y: number; t: number } | null = null;
+  const pressure = (e: PointerEvent, x: number, y: number) => {
+    if (!pen.pressure) return 0.5;
+    if (e.pointerType === "pen" && e.pressure > 0) return e.pressure;
+    if (lastMove) {
+      const dt = Math.max(1, e.timeStamp - lastMove.t);
+      const speed = Math.hypot(x - lastMove.x, y - lastMove.y) / dt;
+      simulated += (speedPressure(speed) - simulated) * 0.18;
+    }
+    lastMove = { x, y, t: e.timeStamp };
+    return simulated;
+  };
   const rowOf = (pts: number[]) => {
     let sum = 0;
     let n = 0;
@@ -702,6 +795,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   // ---------- Pointer ----------
 
   let current: number[] | null = null;
+  let stab = new Stabilizer(0);
+  let pen = brush();
   let startedAt = 0;
   let startStamp = 0;
   let penSeen = false;
@@ -735,7 +830,12 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     }
     startedAt = Date.now();
     startStamp = e.timeStamp;
-    current = [x ?? 0, y ?? 0, pressure(e), 0];
+    pen = brush();
+    stab = new Stabilizer(pen.stabilize);
+    simulated = 0.6;
+    lastMove = null;
+    stab.push(x ?? 0, y ?? 0);
+    current = [x ?? 0, y ?? 0, pressure(e, x ?? 0, y ?? 0), 0];
     toPageSpace();
     drawStroke(ctx, current, INK, 1);
   });
@@ -748,14 +848,16 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     if (!current) return;
     const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
     for (const ev of events.length ? events : [e]) {
-      const [x, y] = toPage(ev);
+      const [rx, ry] = toPage(ev);
+      const p = pressure(ev, rx ?? 0, ry ?? 0);
+      const [x, y] = stab.push(rx ?? 0, ry ?? 0);
       const lx = current[current.length - STRIDE] ?? 0;
       const ly = current[current.length - STRIDE + 1] ?? 0;
-      if (Math.hypot((x ?? 0) - lx, (y ?? 0) - ly) < 0.6) continue;
+      if (Math.hypot(x - lx, y - ly) < 0.6) continue;
       current.push(
-        Math.round((x ?? 0) * 10) / 10,
-        Math.round((y ?? 0) * 10) / 10,
-        Math.round(pressure(ev) * 100) / 100,
+        Math.round(x * 10) / 10,
+        Math.round(y * 10) / 10,
+        Math.round(p * 100) / 100,
         Math.max(0, Math.round(ev.timeStamp - startStamp)),
       );
     }
@@ -767,7 +869,10 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     if (!current) return;
     const pts = current;
     current = null;
-    addStroke(pts);
+    const t = pts[pts.length - 1] ?? 0;
+    const p = pts[pts.length - 2] ?? 0.5;
+    for (const [x, y] of stab.flush()) pts.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, p, t);
+    addStroke(finishStroke(pts, pen));
   };
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
