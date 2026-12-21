@@ -1023,7 +1023,7 @@ const initial = await invoke<string | null>("initial_file");
 if (initial) await openFromSystem(initial);
 else activate(active, true);
 const takeOpened = async () => {
-  for (const path of await invoke<string[]>("take_opened_files")) await openFromSystem(path);
+  for (const path of (await invoke<string[] | null>("take_opened_files")) ?? []) await openFromSystem(path);
 };
 void listen("files-opened", () => void takeOpened());
 await takeOpened();

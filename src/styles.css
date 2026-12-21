@@ -294,7 +294,7 @@ button.mod-cta:active { filter: brightness(0.9); }
 
 /* ---------- Note: reading and editing ---------- */
 
-.markdown-reading-view, .markdown-source-view { padding: 28px 32px 120px; min-height: 100%; }
+.markdown-reading-view, .markdown-source-view { padding: 12px 12px 110px; min-height: 100%; }
 .markdown-sizer { max-width: var(--file-line-width); margin: 0 auto; }
 .markdown-source-view.is-code .markdown-sizer { max-width: 960px; }
 .inline-title { font-family: var(--ui); font-size: 32px; font-weight: bold; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 0.6em; outline: none; color: var(--ink); word-break: break-word; }
