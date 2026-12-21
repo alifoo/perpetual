@@ -2,14 +2,15 @@
  * "Aqua today": the material of Mac OS X 2001 (glossy pill buttons, blue gradient selection,
  * blue-grey source list, inset fields, glass dots) in a clean layout. Notes are sheets of paper
  * on a desk ruled like a notebook; the AI's windows dock to the sheet's right edge.
- * Lucida Grande for the interface and the text, Monaco for code.
+ * Manrope for the interface and headings, Literata for the text of notes, Monaco for code.
  * The Obsidian-named variables (--background-*, --text-*) point at the tokens here.
  */
 :root {
-  --ui: "Lucida Grande", "Lucida Sans Unicode", Inter, system-ui, sans-serif;
+  --ui: "Manrope Variable", "Lucida Grande", system-ui, sans-serif;
+  --serif: "Literata Variable", Georgia, serif;
   --mono: Monaco, Menlo, ui-monospace, monospace;
   --font-interface: var(--ui);
-  --font-text: var(--ui);
+  --font-text: var(--serif);
   --font-monospace: var(--mono);
   --font-text-size: 15px;
   --font-ui-small: 13px;
@@ -296,7 +297,7 @@ button.mod-cta:active { filter: brightness(0.9); }
 .markdown-reading-view, .markdown-source-view { padding: 28px 32px 120px; min-height: 100%; }
 .markdown-sizer { max-width: var(--file-line-width); margin: 0 auto; }
 .markdown-source-view.is-code .markdown-sizer { max-width: 960px; }
-.inline-title { font-size: 32px; font-weight: bold; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 0.6em; outline: none; color: var(--ink); word-break: break-word; }
+.inline-title { font-family: var(--ui); font-size: 32px; font-weight: bold; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 0.6em; outline: none; color: var(--ink); word-break: break-word; }
 
 .cm-host .cm-editor { font-family: var(--font-text); font-size: var(--font-text-size); line-height: var(--line-height); background: transparent; color: var(--ink); }
 .cm-host .cm-editor.cm-focused { outline: none; }
@@ -310,7 +311,7 @@ button.mod-cta:active { filter: brightness(0.9); }
 .markdown-rendered { font-family: var(--font-text); font-size: var(--font-text-size); line-height: var(--line-height); word-wrap: break-word; color: var(--ink); }
 .markdown-rendered > :first-child { margin-top: 0; }
 .markdown-rendered h1, .markdown-rendered h2, .markdown-rendered h3,
-.markdown-rendered h4, .markdown-rendered h5, .markdown-rendered h6 { font-weight: bold; line-height: 1.2; letter-spacing: -0.01em; margin: 1.5em 0 0.5em; }
+.markdown-rendered h4, .markdown-rendered h5, .markdown-rendered h6 { font-family: var(--ui); font-weight: bold; line-height: 1.2; letter-spacing: -0.01em; margin: 1.5em 0 0.5em; }
 .markdown-rendered h1 { font-size: 1.9em; letter-spacing: -0.02em; }
 .markdown-rendered h2 { font-size: 1.45em; }
 .markdown-rendered h3 { font-size: 1.2em; }

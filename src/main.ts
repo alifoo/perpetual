@@ -1,4 +1,8 @@
 import "./storageMigration";
+// Bundled so the app looks the same offline: Manrope for the interface, Literata for notes.
+import "@fontsource-variable/manrope";
+import "@fontsource-variable/literata";
+import "@fontsource-variable/literata/wght-italic.css";
 import { makeBeltMovable } from "./belt";
 import { makeSheetResizable } from "./sheet";
 import type { EditorState } from "@codemirror/state";
