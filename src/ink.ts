@@ -342,7 +342,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   status.className = "ink-status";
   const handBtn = document.createElement("button");
   handBtn.className = "ink-hand";
-  handBtn.title = "The page learns your letters, size and slant from what you write, and writes the note with them";
+  handBtn.title = "The page collects your letters, size and slant from what you write, to write the note in your hand later";
   handBtn.onclick = () => {
     const b = handBtn.getBoundingClientRect();
     showMenu(b.left, b.bottom + 4, [{ label: "Forget my handwriting", danger: true, run: forgetHand }]);

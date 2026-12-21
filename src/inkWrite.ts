@@ -1,7 +1,15 @@
 import "@fontsource-variable/caveat";
 import "@fontsource/kalam/400.css";
 import "@fontsource/patrick-hand";
-import { handFont, handStyle, pickGlyph } from "./hand";
+import { handFont, handStyle, pickGlyph as learnedGlyph } from "./hand";
+
+/**
+ * Whether the note is drawn with the person's learned letters and style. Off: the note is drawn in
+ * the chosen font alone, because the letters cut from real writing are not yet reliable (a cursive
+ * "m" can be stored as an "n"). Learning still collects them in the background.
+ */
+const DRAW_LEARNED = false;
+const pickGlyph = (c: string, off: number) => (DRAW_LEARNED ? learnedGlyph(c, off) : null);
 import { lineWidth } from "./brush";
 
 /**
@@ -120,7 +128,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * slant and spacing as more of their writing is learned (all of it after four lines).
  */
 export function currentPen(): Pen {
-  const style = handStyle();
+  const style = DRAW_LEARNED ? handStyle() : null;
   const t = style ? Math.min(1, style.n / 4) : 0;
   const family = (FONTS[handFont()] ?? FONTS[0])?.family ?? "Kalam";
   return {
