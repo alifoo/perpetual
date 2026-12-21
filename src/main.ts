@@ -4,7 +4,7 @@ import "@fontsource-variable/manrope";
 import "@fontsource-variable/literata";
 import "@fontsource-variable/literata/wght-italic.css";
 import { makeBeltMovable } from "./belt";
-import { makeSheetResizable } from "./sheet";
+import { addSheetControls, makeSheetResizable } from "./sheet";
 import type { EditorState } from "@codemirror/state";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -338,6 +338,7 @@ function paperRow(tab: Tab, sheet: HTMLElement): HTMLElement {
   row.className = "paper-row";
   row.append(sheet);
   makeSheetResizable(row, sheet);
+  addSheetControls(sheet, tab.nav.path ? baseName(tab.nav.path) : "", () => dock.relayout());
   if (tab.kind === "markdown" && tab.nav.path) dock.mount(row, sheet, tab.nav.path);
   return row;
 }

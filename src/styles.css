@@ -140,9 +140,13 @@ kbd {
 ::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-thumb {
   border: 2px solid transparent; border-radius: 7px; background-clip: padding-box;
-  background-image: linear-gradient(90deg, #9cc8f7, #4e94e6 45%, #2f76d6 55%, #78b2f2);
+  background-image: linear-gradient(90deg, #d4d8de, #b9bfc8 45%, #aab1bb 55%, #c6cbd2);
 }
-::-webkit-scrollbar-thumb:horizontal { background-image: linear-gradient(#9cc8f7, #4e94e6 45%, #2f76d6 55%, #78b2f2); }
+::-webkit-scrollbar-thumb:horizontal { background-image: linear-gradient(#d4d8de, #b9bfc8 45%, #aab1bb 55%, #c6cbd2); }
+::-webkit-scrollbar-thumb:hover { background-image: linear-gradient(90deg, #bfc5cd, #9fa7b2 45%, #939ba7 55%, #b2b9c2); }
+.theme-dark ::-webkit-scrollbar-thumb { background-image: linear-gradient(90deg, #4a4e55, #3c4047 45%, #363a40 55%, #44484f); }
+.theme-dark ::-webkit-scrollbar-thumb:horizontal { background-image: linear-gradient(#4a4e55, #3c4047 45%, #363a40 55%, #44484f); }
+.theme-dark ::-webkit-scrollbar-thumb:hover { background-image: linear-gradient(90deg, #5c6169, #4d5259 45%, #474b52 55%, #565b62); }
 ::-webkit-scrollbar-corner { background: transparent; }
 
 .svg-icon { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -591,6 +595,36 @@ select.dropdown {
   box-shadow: 0 18px 40px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.12);
 }
 .markdown-sizer.paper.is-sized { flex-grow: 0; flex-shrink: 1; }
+
+/* The sheet's window bar: shows on hover at its top left. */
+.sheet-controls {
+  position: absolute; top: 8px; left: 10px; z-index: 5; display: flex; gap: 2px; padding: 2px;
+  border-radius: 8px; opacity: 0; transition: opacity 0.15s;
+}
+.markdown-sizer.paper:hover > .sheet-controls, .sheet-controls:focus-within, .markdown-sizer.paper.is-min > .sheet-controls { opacity: 1; }
+.sheet-controls:hover { background: rgb(0 0 0 / 0.04); }
+.sheet-control { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.sheet-control:hover { background: rgb(0 0 0 / 0.07); color: var(--ink); }
+.theme-dark .sheet-control:hover, .theme-dark .sheet-controls:hover { background: rgb(255 255 255 / 0.08); }
+.sheet-control .svg-icon { width: 13px; height: 13px; }
+.sheet-control.is-on { color: var(--link); }
+
+/* Minimized: a strip with the note's title; a click opens it again. */
+.sheet-strip { display: none; }
+.markdown-sizer.paper.is-min { min-height: 0; padding: 0; cursor: default; }
+.markdown-sizer.paper.is-min > :not(.sheet-controls):not(.sheet-strip) { display: none !important; }
+.markdown-sizer.paper.is-min > .sheet-strip {
+  display: block; padding: 9px 14px 9px 90px; font: 600 13px/1.3 var(--ui); color: var(--ink); cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.markdown-sizer.paper.is-min > .sheet-strip:hover { color: var(--link); }
+.markdown-sizer.paper.is-min > .sheet-controls { top: 5px; }
+
+/* Full screen: the sheet takes the desk edge to edge. */
+.has-full-sheet { padding: 0 !important; }
+.markdown-sizer.paper.is-full { border: 0; border-radius: 0; box-shadow: none; min-height: 100%; }
+.has-full-sheet > .paper-row { min-height: 100%; align-items: stretch; }
+.has-full-sheet .sheet-handle { display: none; }
 .sheet-handle { position: absolute; top: 0; bottom: 0; width: 12px; cursor: ew-resize; z-index: 4; }
 .sheet-handle.is-left { left: -7px; }
 .sheet-handle.is-right { right: -7px; }
@@ -602,9 +636,10 @@ select.dropdown {
 .is-resizing-sheet, .is-resizing-sheet * { cursor: ew-resize !important; user-select: none !important; }
 .paper .cm-host .cm-content { padding-bottom: 30vh; }
 
-/* The windows float over the sheet's right side, so the sheet can take the whole desk. */
-.dock-col { position: absolute; top: 0; right: 14px; width: 316px; z-index: 3; pointer-events: none; }
-.dock-col > .dock-win { pointer-events: auto; left: auto; right: 0; }
+/* Free windows float over the desk where they were put; the layer sticks to the top of the scrolling desk. */
+.dock-layer { position: sticky; top: 0; left: 0; height: 0; z-index: 6; pointer-events: none; }
+.dock-layer > .dock-win { position: absolute; pointer-events: auto; }
+.dock-col { display: none; }
 
 /* Auto stack: the sheet on the left, the windows in a column on the right that stays on screen. */
 .paper-row.is-stack .markdown-sizer.paper { flex: 1 1 auto !important; flex-basis: auto !important; }
@@ -627,8 +662,6 @@ select.dropdown {
 .dock-resize { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 2; }
 .dock-resize::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); opacity: 0; transition: opacity 0.12s; }
 .dock-win:hover .dock-resize::after { opacity: 0.6; }
-.dock-col:not(.is-stack) > .dock-win > .dock-resize { left: 0; right: auto; cursor: nesw-resize; }
-.dock-col:not(.is-stack) > .dock-win > .dock-resize::after { left: 3px; right: auto; border-right: 0; border-left: 1.5px solid var(--muted); }
 .dock-col.is-stack > .dock-win > .dock-resize { left: 0; width: auto; height: 8px; cursor: ns-resize; }
 .dock-col.is-stack > .dock-win > .dock-resize::after { left: 50%; width: 28px; height: 0; margin-left: -14px; border-right: 0; bottom: 2px; }
 .dock-win.is-collapsed .dock-resize { display: none; }
@@ -636,7 +669,6 @@ select.dropdown {
 .dock-win.is-sized > .dock-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .dock-win.is-collapsed { height: auto !important; }
 .is-resizing-win, .is-resizing-win * { cursor: nwse-resize !important; user-select: none !important; }
-.is-resizing-win-l, .is-resizing-win-l * { cursor: nesw-resize !important; user-select: none !important; }
 .is-resizing-win-v, .is-resizing-win-v * { cursor: ns-resize !important; user-select: none !important; }
 .dock-lines { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; overflow: visible; }
 .dock-lines path { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 4 3; opacity: 0.8; }
@@ -647,7 +679,7 @@ select.dropdown {
   background: var(--paper); border: 1px solid #8e8e8e; border-radius: 9px; box-shadow: var(--shadow); font-size: 12px; color: var(--ink);
 }
 .theme-dark .dock-win { border-color: #050505; }
-.dock-win.is-detached { z-index: 6; box-shadow: 0 22px 48px rgb(0 0 0 / 0.28), 0 1px 3px rgb(0 0 0 / 0.2); }
+.dock-win.is-floating { z-index: 6; box-shadow: 0 22px 48px rgb(0 0 0 / 0.28), 0 1px 3px rgb(0 0 0 / 0.2); }
 .dock-bar {
   height: 24px; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 2px; cursor: grab;
   background: var(--chrome); border-bottom: 1px solid var(--line); font-size: 11px; font-weight: bold;
