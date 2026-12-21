@@ -1,3 +1,4 @@
+mod ink;
 mod sync;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -218,6 +219,27 @@ fn knowledge_save(app: tauri::AppHandle, root: String, data: String) -> Result<(
     fs::rename(&tmp, &file).map_err(|e| format!("Could not save the knowledge index: {e}"))
 }
 
+/// The handwriting of a vault (strokes and what they became in the notes), beside the knowledge index.
+fn ink_file(app: &tauri::AppHandle, root: &str) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("ink");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    let name: String = root.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    Ok(dir.join(format!("{name}.json")))
+}
+
+#[tauri::command]
+fn ink_load(app: tauri::AppHandle, root: String) -> Result<Option<String>, String> {
+    Ok(fs::read_to_string(ink_file(&app, &root)?).ok())
+}
+
+#[tauri::command]
+fn ink_save(app: tauri::AppHandle, root: String, data: String) -> Result<(), String> {
+    let file = ink_file(&app, &root)?;
+    let tmp = file.with_extension("json.tmp");
+    fs::write(&tmp, data).map_err(|e| format!("Could not save the handwriting: {e}"))?;
+    fs::rename(&tmp, &file).map_err(|e| format!("Could not save the handwriting: {e}"))
+}
+
 #[derive(Deserialize)]
 struct ClaudeRequest {
     system: String,
@@ -310,6 +332,9 @@ pub fn run() {
             knowledge_load,
             knowledge_save,
             ai_claude,
+            ink::ink_recognize,
+            ink_load,
+            ink_save,
             sync::sync_info,
             sync::sync_now,
             sync::sync_create_github

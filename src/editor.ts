@@ -52,9 +52,48 @@ const marksField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+/** A stretch of the note that came from handwriting; `id` is its segment on the ink page. */
+export type InkRange = { id: string; from: number; to: number; own?: boolean };
+
+const inkSet = StateEffect.define<InkRange>();
+const inkDrop = StateEffect.define<string>();
+const inkField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    deco = deco.map(tr.changes);
+    for (const e of tr.effects) {
+      if (e.is(inkSet)) {
+        const r = e.value;
+        deco = deco.update({
+          filter: (_f, _t, v) => v.spec.inkId !== r.id,
+          // `own`: the person edited it; still tracked, so later handwriting lands after it, but not underlined.
+          add: r.to > r.from ? [Decoration.mark({ class: r.own ? "cm-ink-own" : "cm-ink", inkId: r.id, own: !!r.own }).range(r.from, r.to)] : [],
+        });
+      } else if (e.is(inkDrop)) {
+        const id = e.value;
+        deco = deco.update({ filter: (_f, _t, v) => v.spec.inkId !== id });
+      }
+    }
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+export const inkEffects = { set: inkSet, drop: inkDrop };
+
+/** Where each handwritten stretch is now, after every edit. */
+export function inkRanges(state: EditorState): InkRange[] {
+  const out: InkRange[] = [];
+  state.field(inkField, false)?.between(0, state.doc.length, (from, to, v) => {
+    out.push({ id: v.spec.inkId as string, from, to, own: !!v.spec.own });
+  });
+  return out;
+}
+
 export function createEditor(parent: HTMLElement, onChange: () => void) {
   const shared = [
     marksField,
+    inkField,
     history(),
     drawSelection(),
     EditorView.lineWrapping,

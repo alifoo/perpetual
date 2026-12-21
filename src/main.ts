@@ -19,6 +19,7 @@ import { icon, type IconName } from "./icons";
 import { ALL_EXT, baseName, extOf, fileName, isText, joinPath, type Kind, kindOf, parentDir, relTo } from "./kinds";
 import { renderMarkdown } from "./markdown";
 import { createSearch } from "./search";
+import { captureInk, createInkPage, inkMarksFor, inkTexts, type InkMode, loadInk, markInkInHtml, moveInk } from "./ink";
 import { createGithubRepo, onSyncChange, startSync, syncInfo, syncNow, syncOn, syncState } from "./sync";
 import {
   currentEcosystem,
@@ -26,6 +27,7 @@ import {
   aiNoteState,
   learnNote,
   learnStatus,
+  noteLanguage,
   learnVault,
   learningOn,
   loadKnowledge,
@@ -67,6 +69,8 @@ type Tab = {
   fwd: Nav[];
   scroll: number;
   loadedAt: number;
+  /** The handwriting page: hidden, in place of the note, or beside it. */
+  ink: InkMode;
 };
 
 let seq = 0;
@@ -81,6 +85,7 @@ const makeTab = (): Tab => ({
   fwd: [],
   scroll: 0,
   loadedAt: 0,
+  ink: "off",
 });
 let tabs: Tab[] = [makeTab()];
 let active: Tab = tabs[0] as Tab;
@@ -121,6 +126,10 @@ async function loadNav(tab: Tab, nav: Nav) {
   tab.loadedAt = Date.now();
   tab.state = isText(kind) ? editor.makeState(text, langOf(kind)) : null;
   tab.mode = kind === "markdown" ? settings.defaultMode : "read";
+  const rel = kind === "markdown" && nav.path && vault.root ? relTo(vault.root, nav.path) : null;
+  const marks = rel && tab.state ? inkMarksFor(rel, tab.state) : null;
+  if (marks && tab.state) tab.state = tab.state.update(marks).state;
+  if (kind !== "markdown") tab.ink = "off";
 }
 
 /** Opens a destination in the current tab (with history) or in a new one. */
@@ -281,8 +290,11 @@ function renderView(fresh = false) {
   ($("nav-back") as HTMLButtonElement).disabled = !tab.back.length;
   ($("nav-forward") as HTMLButtonElement).disabled = !tab.fwd.length;
   renderBreadcrumb(tab);
+  const inkBtn = $("ink-toggle");
+  inkBtn.hidden = tab.kind !== "markdown";
+  inkBtn.classList.toggle("is-active", tab.ink !== "off");
   const toggle = $("mode-toggle");
-  toggle.hidden = !isText(tab.kind);
+  toggle.hidden = !isText(tab.kind) || tab.ink !== "off";
   toggle.innerHTML = icon(tab.mode === "edit" ? "book" : "pencil");
   toggle.title = tab.mode === "edit" ? "Read (⌘E)" : "Edit (⌘E)";
   $("more").hidden = !tab.nav.path;
@@ -292,14 +304,29 @@ function renderView(fresh = false) {
     renderGraph(content, (p, n) => void openPath(p, n), signal);
   } else if (!tab.nav.path) {
     renderEmpty();
-  } else if (isText(tab.kind) && tab.mode === "edit") {
+  } else if (tab.kind === "markdown" && tab.ink === "ink") {
+    // The editor is not on screen: the tab's own state is the note from now on.
+    if (editorOwner === tab) {
+      pullFromEditor(tab);
+      editorOwner = null;
+    }
+    const view = document.createElement("div");
+    view.className = "markdown-source-view is-ink-only";
+    view.append(paperRow(tab, inkPage(tab, signal), true));
+    content.append(view);
+  } else if (isText(tab.kind) && (tab.mode === "edit" || tab.ink === "split")) {
     const view = document.createElement("div");
     view.className = `markdown-source-view${tab.kind === "markdown" ? "" : " is-code"}`;
     const sizer = document.createElement("div");
     sizer.className = "markdown-sizer paper";
     if (tab.kind === "markdown") sizer.append(inlineTitle(tab));
     sizer.append(editorHost);
-    view.append(paperRow(tab, sizer));
+    const row = paperRow(tab, sizer);
+    if (tab.ink === "split") {
+      row.classList.add("has-ink");
+      row.insertBefore(inkPage(tab, signal), sizer.nextSibling);
+    }
+    view.append(row);
     content.append(view);
     if (tab.state) {
       editor.setState(tab.state);
@@ -311,7 +338,10 @@ function renderView(fresh = false) {
     view.className = "markdown-reading-view";
     const sizer = document.createElement("div");
     sizer.className = "markdown-sizer paper";
-    sizer.append(inlineTitle(tab), renderMarkdown(textOf(tab), tab.nav.path));
+    const rendered = renderMarkdown(textOf(tab), tab.nav.path);
+    const rel = vault.root ? relTo(vault.root, tab.nav.path) : null;
+    if (rel) markInkInHtml(rendered, inkTexts(rel));
+    sizer.append(inlineTitle(tab), rendered);
     view.append(paperRow(tab, sizer));
     content.append(view);
   } else if (tab.kind === "canvas") {
@@ -334,14 +364,56 @@ function renderView(fresh = false) {
   renderLearn();
 }
 
+/** The handwriting page of a note, writing into the tab's text whether or not the editor shows it. */
+function inkPage(tab: Tab, signal: AbortSignal): HTMLElement {
+  const rel = vault.root && tab.nav.path ? relTo(vault.root, tab.nav.path) : null;
+  if (!rel) return document.createElement("div");
+  const page = createInkPage(rel, {
+    state: () => (tab === editorOwner ? editor.state : tab.state),
+    apply: (spec) => {
+      if (tab === editorOwner && editor.view.dom.isConnected) {
+        editor.view.dispatch(spec);
+        return;
+      }
+      if (!tab.state) return;
+      tab.state = tab.state.update(spec).state;
+      scheduleSave(tab);
+    },
+    words: () =>
+      vault.files
+        .filter((f) => f.ext === "md")
+        .sort((a, b) => b.mtime - a.mtime)
+        .slice(0, 300)
+        .map((f) => f.basename),
+    language: () => noteLanguage(rel),
+  });
+  signal.addEventListener("abort", () => page.destroy(), { once: true });
+  return page.el;
+}
+
+function setInk(mode: InkMode) {
+  if (active.kind !== "markdown") return;
+  stash();
+  active.ink = mode;
+  renderView();
+}
+
+/** Text only, then handwriting beside the text, then handwriting alone. */
+function cycleInk() {
+  setInk(active.ink === "off" ? "split" : active.ink === "split" ? "ink" : "off");
+}
+
 /** The sheet on the desk, with the column where windows dock to its right edge. */
-function paperRow(tab: Tab, sheet: HTMLElement): HTMLElement {
+function paperRow(tab: Tab, sheet: HTMLElement, plain = false): HTMLElement {
   const row = document.createElement("div");
   row.className = "paper-row";
   row.append(sheet);
-  makeSheetResizable(row, sheet);
-  addSheetControls(sheet, tab.nav.path ? baseName(tab.nav.path) : "", () => dock.relayout());
-  if (tab.kind === "markdown" && tab.nav.path) dock.mount(row, sheet, tab.nav.path);
+  if (!plain) {
+    makeSheetResizable(row, sheet);
+    addSheetControls(sheet, tab.nav.path ? baseName(tab.nav.path) : "", () => dock.relayout());
+  }
+  // The learning windows would cover the ink page: they come back with the text alone.
+  if (tab.kind === "markdown" && tab.nav.path && tab.ink === "off") dock.mount(row, sheet, tab.nav.path);
   return row;
 }
 
@@ -592,6 +664,11 @@ function onEdit() {
   const tab = editorOwner;
   if (!tab) return;
   pullFromEditor(tab);
+  scheduleSave(tab);
+}
+
+/** Saves a tab a moment after its last change, and refreshes what depends on its text. */
+function scheduleSave(tab: Tab) {
   clearTimeout(saveTimer);
   if (pendingSave && pendingSave !== tab) void save(pendingSave);
   pendingSave = tab;
@@ -615,6 +692,10 @@ async function save(tab: Tab) {
   try {
     await invoke("write_file", { path: tab.nav.path, contents: text });
     tab.saved = text;
+    if (tab.kind === "markdown" && vault.root) {
+      const rel = relTo(vault.root, tab.nav.path);
+      if (rel) captureInk(rel, tab.state);
+    }
     tab.loadedAt = Date.now();
     updateNote(tab.nav.path, text);
     renderTabs();
@@ -705,6 +786,7 @@ async function renamePath(from: string, newBase: string) {
   await invoke("rename_path", { from, to });
   for (const r of relinked) await invoke("write_file", { path: r.path, contents: r.text });
   moveKnowledge(moves);
+  moveInk(moves);
   const fix = (n: Nav) => {
     if (n.path === from) n.path = to;
     else if (n.path?.startsWith(`${from}/`) || n.path?.startsWith(`${from}\\`)) n.path = to + n.path.slice(from.length);
@@ -786,7 +868,7 @@ async function setRoot(dir: string | null) {
   if (dir) localStorage.setItem("perpetual.recent", JSON.stringify([dir, ...recentVaults().filter((r) => r !== dir)].slice(0, 6)));
   $("vault-name").textContent = dir ? fileName(dir) : "No vault";
   $("tree-empty").hidden = dir !== null;
-  await Promise.all([tree.setRoot(dir), loadVault(dir), loadKnowledge(dir)]);
+  await Promise.all([tree.setRoot(dir), loadVault(dir), loadKnowledge(dir), loadInk(dir)]);
 }
 
 async function openVaultDialog() {
@@ -878,6 +960,11 @@ onClick("open-settings", () => showSettings());
 onClick("nav-back", () => void goHistory("back"));
 onClick("nav-forward", () => void goHistory("fwd"));
 onClick("mode-toggle", toggleMode);
+onClick("ink-toggle", () => {
+  const b = $("ink-toggle").getBoundingClientRect();
+  const mark = (m: InkMode, label: string) => ({ label: `${active.ink === m ? "✓ " : "    "}${label}`, run: () => setInk(m) });
+  showMenu(b.left, b.bottom + 4, [mark("off", "Text"), mark("split", "Handwriting beside the text"), mark("ink", "Handwriting only")]);
+});
 onClick("vault-switch", (e) => {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   const others = recentVaults().filter((v) => v !== vault.root);
@@ -960,6 +1047,7 @@ window.addEventListener(
     else if (key === "g") run(() => navigate({ path: null, special: "graph" }));
     else if (key === "m" && e.shiftKey) run(() => toggleMap());
     else if (key === "l" && e.shiftKey) run(() => toggleLayout());
+    else if (key === "h" && e.shiftKey) run(() => cycleInk());
     else if (key === "r" && e.shiftKey) run(reviewNote);
     else if (key === ",") run(() => showSettings());
   },

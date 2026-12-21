@@ -163,6 +163,9 @@ export function learnNote(file: VaultFile, front = false): boolean {
 }
 
 /** What the AI did with a note, for the status bar. */
+/** The language the AI found a note written in ("Portuguese", "English"). */
+export const noteLanguage = (rel: string) => store.notes[rel]?.language;
+
 export function aiNoteState(file: VaultFile | undefined): { text: string; title: string } | null {
   if (!file || file.ext !== "md" || !aiEnabled()) return null;
   const body = splitFrontmatter(file.content ?? "").body;

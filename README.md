@@ -21,6 +21,7 @@ Download and install: [INSTALL.md](INSTALL.md) or [tryperpetual.app](https://try
 - AI that reads each note when you open or change it, through the [Claude Code](https://claude.com/claude-code) command on your computer or any local model with an OpenAI-compatible server (llama.cpp, Ollama, LM Studio). It can also be off.
 - "Review with AI" (⌘⇧R) checks a note for mistakes and asks you questions about it.
 - Sync between computers through git and a private GitHub repository (Settings, Sync).
+- Handwriting (⌘⇧H): write with a mouse or pen tablet on a page beside the note, and each line becomes text in the note as you write, underlined in blue. Recognition runs on your computer through Apple Vision, so for now it works on macOS only.
 
 ## Build from source
 
@@ -32,7 +33,7 @@ pnpm tauri dev      # run it
 pnpm tauri build    # make the installer, in src-tauri/target/release/bundle
 ```
 
-The app is TypeScript with no framework (`src/`, CodeMirror for the editor) and a small Rust side for files, the `claude` command and git (`src-tauri/src/`). `site/` is the website.
+The app is TypeScript with no framework (`src/`, CodeMirror for the editor) and a small Rust side for files, the `claude` command, git and handwriting recognition (`src-tauri/src/`). `site/` is the website.
 
 ## License
 
