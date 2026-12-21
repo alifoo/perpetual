@@ -1,3 +1,4 @@
+mod sync;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
@@ -308,7 +309,10 @@ pub fn run() {
             take_opened_files,
             knowledge_load,
             knowledge_save,
-            ai_claude
+            ai_claude,
+            sync::sync_info,
+            sync::sync_now,
+            sync::sync_create_github
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

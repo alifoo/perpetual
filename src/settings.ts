@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { resizableDialog } from "./resize";
+import type { SyncInfo } from "./sync";
 
 export type Theme = "system" | "light" | "dark";
 export type AiProvider = "off" | "claude" | "local";
@@ -32,7 +33,17 @@ export type Settings = {
   /** How the note's windows are laid out: floating over the sheet, or stacked in a column beside it. */
   layout: "free" | "stack";
   ai: AiSettings;
+  sync: SyncSettings;
 };
+
+export type SyncSettings = {
+  enabled: boolean;
+  /** A git remote: a GitHub repository URL, or any other. */
+  remote: string;
+  /** Minutes between automatic syncs; 0 syncs only on demand. */
+  intervalMin: number;
+};
+const SYNC_DEFAULTS: SyncSettings = { enabled: false, remote: "", intervalMin: 5 };
 
 const KEY = "perpetual.settings";
 const AI_DEFAULTS: AiSettings = {
@@ -54,11 +65,12 @@ const DEFAULTS: Settings = {
   showMap: true,
   layout: "free",
   ai: AI_DEFAULTS,
+  sync: SYNC_DEFAULTS,
 };
 
 const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}");
 if (typeof stored.alwaysEdit === "boolean" && !stored.defaultMode) stored.defaultMode = stored.alwaysEdit ? "edit" : "read";
-export const settings: Settings = { ...DEFAULTS, ...stored, ai: { ...AI_DEFAULTS, ...(stored.ai ?? {}) } };
+export const settings: Settings = { ...DEFAULTS, ...stored, ai: { ...AI_DEFAULTS, ...(stored.ai ?? {}) }, sync: { ...SYNC_DEFAULTS, ...(stored.sync ?? {}) } };
 
 export function saveSettings() {
   localStorage.setItem(KEY, JSON.stringify(settings));
@@ -102,9 +114,12 @@ export type SettingsActions = {
   testAi: () => Promise<string>;
   /** Queues every note that changed since it was last read; returns how many. */
   learnVault: () => number;
+  syncNow: () => Promise<string>;
+  syncInfo: () => Promise<SyncInfo | null>;
+  createGithubRepo: () => Promise<string>;
 };
 
-export type Section = "editor" | "appearance" | "ai" | "shortcuts" | "about";
+export type Section = "editor" | "appearance" | "ai" | "sync" | "shortcuts" | "about";
 
 export function openSettings(onChange: () => void, actions: SettingsActions, start: Section = "editor") {
   const bg = document.createElement("div");
@@ -118,6 +133,7 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
           <div class="vertical-tab-nav-item" data-s="editor">Editor</div>
           <div class="vertical-tab-nav-item" data-s="appearance">Appearance</div>
           <div class="vertical-tab-nav-item" data-s="ai">AI</div>
+          <div class="vertical-tab-nav-item" data-s="sync">Sync</div>
           <div class="vertical-tab-nav-item" data-s="shortcuts">Shortcuts</div>
           <div class="vertical-tab-nav-item" data-s="about">About</div>
         </div>
@@ -325,6 +341,80 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
           ),
         );
       }
+    } else if (section === "sync") {
+      title.textContent = "Sync";
+      const sync = settings.sync;
+      const note = document.createElement("p");
+      note.className = "setting-item-description sync-note";
+      note.textContent = "Your vault becomes a git repository and a private GitHub repository keeps your computers in step. When the same note changes on two computers, yours stays and the other version is saved next to it.";
+      content.append(note);
+      const status = document.createElement("p");
+      status.className = "setting-item-description";
+      void actions.syncInfo().then((info) => {
+        if (!info) status.textContent = "Open a vault first.";
+        else if (!info.git) status.textContent = "Git is not installed. On a Mac, run xcode-select --install.";
+        else if (info.repo) status.textContent = `This vault is a git repository${info.branch ? ` on ${info.branch}` : ""}${info.pending ? `, with ${info.pending} unsynced ${info.pending === 1 ? "change" : "changes"}` : ""}.`;
+        else status.textContent = "This vault is not a git repository yet. The first sync makes it one.";
+        if (info?.gh && !sync.remote) {
+          content.append(
+            item(
+              "New private repository",
+              "Creates one on your GitHub account with the gh command, and uses it.",
+              inline("Create", (b, out) => {
+                b.disabled = true;
+                out.textContent = "Creating...";
+                void actions.createGithubRepo().then(
+                  (url) => {
+                    sync.remote = url;
+                    sync.enabled = true;
+                    changed();
+                    show("sync");
+                  },
+                  (e) => {
+                    out.textContent = String(e);
+                    b.disabled = false;
+                  },
+                );
+              }),
+            ),
+          );
+        }
+      });
+      content.append(
+        status,
+        item("Sync", "Keep this vault in step with the repository.", toggle(sync.enabled, (v) => (sync.enabled = v))),
+        item(
+          "Repository",
+          "A GitHub repository (https or ssh), or any git remote. Git uses the sign-in you already have: gh, the keychain or an SSH key.",
+          text(sync.remote, "https://github.com/you/notes.git", (v) => (sync.remote = v)),
+        ),
+        item(
+          "Sync every",
+          "Also when the app opens.",
+          dropdown(
+            [
+              ["5", "5 minutes"],
+              ["15", "15 minutes"],
+              ["60", "Hour"],
+              ["0", "Only when I ask"],
+            ],
+            String(sync.intervalMin),
+            (v) => (sync.intervalMin = Number(v)),
+          ),
+        ),
+        item(
+          "Sync now",
+          "",
+          inline("Sync now", (b, out) => {
+            b.disabled = true;
+            out.textContent = "Syncing...";
+            void actions.syncNow().then((msg) => {
+              out.textContent = msg;
+              b.disabled = false;
+            });
+          }),
+        ),
+      );
     } else if (section === "shortcuts") {
       title.textContent = "Shortcuts";
       for (const [key, what] of SHORTCUTS) {

@@ -19,6 +19,7 @@ import { icon, type IconName } from "./icons";
 import { ALL_EXT, baseName, extOf, fileName, isText, joinPath, type Kind, kindOf, parentDir, relTo } from "./kinds";
 import { renderMarkdown } from "./markdown";
 import { createSearch } from "./search";
+import { createGithubRepo, onSyncChange, startSync, syncInfo, syncNow, syncOn, syncState } from "./sync";
 import {
   currentEcosystem,
   ecosystemView,
@@ -405,6 +406,14 @@ function renderStatus() {
   const rel = relTo(vault.root, tab.nav.path);
   const back = rel ? backlinksOf(rel).length : 0;
   const item = (s: string) => Object.assign(document.createElement("div"), { className: "status-bar-item", textContent: s });
+  if (syncOn()) {
+    const s = item(syncState.busy ? "Syncing..." : syncState.error ? "Sync error" : syncState.last ? "Synced" : "Not synced");
+    s.classList.add("sync-status");
+    s.classList.toggle("is-error", !!syncState.error && !syncState.busy);
+    s.title = syncState.error ?? (syncState.last ? `Last sync ${new Date(syncState.last).toLocaleTimeString()}. Click to sync now.` : "Click to sync now.");
+    s.onclick = () => void syncNow().then((msg) => syncState.error && void message(msg, { title: "Sync", kind: "error" }));
+    bar.append(s);
+  }
   const ai = learnStatus.busy ? null : aiNoteState(rel ? vault.byRel.get(rel) : undefined);
   if (ai) bar.append(Object.assign(item(ai.text), { title: ai.title }));
   bar.append(
@@ -492,7 +501,16 @@ const learnActions: LearnActions = {
   hideMap: () => toggleMap(false),
 };
 
-const settingsActions = { testAi, learnVault };
+const settingsActions = {
+  testAi,
+  learnVault,
+  syncNow,
+  syncInfo: () => (vault.root ? syncInfo(vault.root) : Promise.resolve(null)),
+  createGithubRepo: () => {
+    const base = (vault.root ?? "notes").split("/").filter(Boolean).pop() ?? "notes";
+    return createGithubRepo(`${base.toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}-notes`);
+  },
+};
 const showSettings = (start?: Section) => openSettings(refreshAll, settingsActions, start);
 
 function toggleLayout(next: Settings["layout"] = settings.layout === "free" ? "stack" : "free") {
@@ -965,25 +983,39 @@ getCurrentWindow().onCloseRequested(async () => {
   for (const t of tabs) await flushSave(t);
 });
 
+/** Reads the vault from disk again and reloads the open note when it changed elsewhere. */
+async function reloadFromDisk() {
+  if (!vault.root) return;
+  await loadVault(vault.root);
+  await tree.refresh();
+  const tab = active;
+  const rel = tab.nav.path ? relTo(vault.root, tab.nav.path) : null;
+  const f = rel ? vault.byRel.get(rel) : null;
+  if (f && isText(tab.kind) && !isDirty(tab) && f.mtime > tab.loadedAt + 1000) {
+    const mode = tab.mode;
+    await loadNav(tab, tab.nav);
+    tab.mode = mode;
+    renderView();
+  }
+}
+
 // Coming back to the app reloads the vault: notes changed elsewhere show up without reopening.
 let focusTimer = 0;
 window.addEventListener("focus", () => {
   clearTimeout(focusTimer);
-  focusTimer = window.setTimeout(async () => {
-    if (!vault.root) return;
-    await loadVault(vault.root);
-    await tree.refresh();
-    const tab = active;
-    const rel = tab.nav.path ? relTo(vault.root, tab.nav.path) : null;
-    const f = rel ? vault.byRel.get(rel) : null;
-    if (f && isText(tab.kind) && !isDirty(tab) && f.mtime > tab.loadedAt + 1000) {
-      const mode = tab.mode;
-      await loadNav(tab, tab.nav);
-      tab.mode = mode;
-      renderView();
-    }
-  }, 200);
+  focusTimer = window.setTimeout(() => void reloadFromDisk(), 200);
 });
+
+startSync({
+  root: () => vault.root,
+  before: async () => {
+    for (const t of tabs) await flushSave(t);
+  },
+  after: async (changed) => {
+    if (changed) await reloadFromDisk();
+  },
+});
+onSyncChange(() => renderStatus());
 
 type SavedWorkspace = { tabs: Nav[]; active: number };
 function saveWorkspace() {
