@@ -22,6 +22,7 @@ import {
   learnVault,
   learningOn,
   loadKnowledge,
+  moveKnowledge,
   noteStates,
   onKnowledgeChange,
   requestReview,
@@ -33,6 +34,7 @@ import { openSwitcher } from "./switcher";
 import { createTree } from "./tree";
 import { promptText, showMenu } from "./ui";
 import { backlinksOf, loadVault, onVaultChange, resolveLink, updateNote, vault } from "./vault";
+import { movesFor, rewriteLinks } from "./relink";
 import { renderBase } from "./views/base";
 import { renderCanvas } from "./views/canvas";
 import { renderGraph } from "./views/graph";
@@ -654,8 +656,28 @@ async function renamePath(from: string, newBase: string) {
   const ext = kindOf(from) ? extOf(from) : "";
   const to = joinPath(parentDir(from), ext ? `${newBase}.${ext}` : newBase);
   if (to === from) return;
-  for (const t of tabs) if (t.nav.path === from) await flushSave(t);
+  for (const t of tabs) await flushSave(t);
+
+  // Links in other notes follow the file, as in Obsidian. They are worked out before the move,
+  // while the index still knows where each link leads.
+  const fromRel = relTo(vault.root, from);
+  const toRel = relTo(vault.root, to);
+  const moves = fromRel && toRel ? movesFor(vault.files.map((f) => f.rel), fromRel, toRel) : new Map<string, string>();
+  const relinked: { path: string; text: string }[] = [];
+  if (moves.size) {
+    const resolve = (target: string, at: string) => resolveLink(target, at)?.rel ?? null;
+    for (const f of vault.files) {
+      if (f.content == null || f.ext !== "md") continue;
+      const text = rewriteLinks(f.content, f.rel, moves, resolve);
+      if (text === f.content) continue;
+      const path = f.path === from ? to : f.path.startsWith(from) && moves.has(f.rel) ? to + f.path.slice(from.length) : f.path;
+      relinked.push({ path, text });
+    }
+  }
+
   await invoke("rename_path", { from, to });
+  for (const r of relinked) await invoke("write_file", { path: r.path, contents: r.text });
+  moveKnowledge(moves);
   const fix = (n: Nav) => {
     if (n.path === from) n.path = to;
     else if (n.path?.startsWith(`${from}/`) || n.path?.startsWith(`${from}\\`)) n.path = to + n.path.slice(from.length);
@@ -666,9 +688,18 @@ async function renamePath(from: string, newBase: string) {
     t.fwd.forEach(fix);
   }
   await loadVault(vault.root);
+  // Open notes whose links were rewritten show the new text.
+  const rewritten = new Set(relinked.map((r) => r.path));
+  for (const t of tabs) {
+    if (!t.nav.path || !rewritten.has(t.nav.path)) continue;
+    const mode = t.mode;
+    await loadNav(t, t.nav);
+    t.mode = mode;
+  }
   await tree.setActive(active.nav.path);
   renderTabs();
-  renderBreadcrumb(active);
+  if (active.nav.path && rewritten.has(active.nav.path)) renderView();
+  else renderBreadcrumb(active);
   saveWorkspace();
 }
 

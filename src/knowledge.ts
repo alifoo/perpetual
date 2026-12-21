@@ -89,6 +89,23 @@ function persist() {
   saveTimer = window.setTimeout(() => void invoke("knowledge_save", { root, data: JSON.stringify(store) }).catch(() => {}), 800);
 }
 
+/** Keeps what was learned about notes that were renamed or moved with their folder. */
+export function moveKnowledge(moves: Map<string, string>) {
+  let changed = false;
+  for (const table of [store.notes, store.reviews] as Record<string, unknown>[]) {
+    for (const [from, to] of moves) {
+      if (!(from in table)) continue;
+      table[to] = table[from];
+      delete table[from];
+      changed = true;
+    }
+  }
+  if (changed) {
+    persist();
+    emit();
+  }
+}
+
 export const noteKnowledge = (rel: string): NoteKnowledge | undefined => store.notes[rel];
 export const reviewOf = (rel: string): Review | undefined => store.reviews[rel];
 export const isDismissed = (key: string) => store.dismissed.includes(key);
