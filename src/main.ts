@@ -3,6 +3,7 @@ import { makeBeltMovable } from "./belt";
 import { makeSheetResizable } from "./sheet";
 import type { EditorState } from "@codemirror/state";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { message, open } from "@tauri-apps/plugin-dialog";
@@ -1008,9 +1009,17 @@ setLeft(settings.leftOpen);
 showPane("files");
 await setRoot(settings.root);
 await restoreWorkspace();
+/** Opens a file the system handed over (command line, Finder), reusing its tab when it is open. */
+async function openFromSystem(path: string) {
+  const open = tabs.find((t) => t.nav.path === path);
+  if (open) activate(open, true);
+  else await openPath(path, !!active.nav.path);
+}
 const initial = await invoke<string | null>("initial_file");
-// The file from the command line reuses its tab when it was already open, instead of duplicating it.
-const reopened = initial ? tabs.find((t) => t.nav.path === initial) : undefined;
-if (reopened) activate(reopened, true);
-else if (initial) await openPath(initial, !!active.nav.path);
+if (initial) await openFromSystem(initial);
 else activate(active, true);
+const takeOpened = async () => {
+  for (const path of await invoke<string[]>("take_opened_files")) await openFromSystem(path);
+};
+void listen("files-opened", () => void takeOpened());
+await takeOpened();

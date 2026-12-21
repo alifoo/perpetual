@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
+use std::sync::Mutex;
+use tauri::{Emitter, Manager};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -161,10 +162,22 @@ fn vault_root(path: String) -> Option<String> {
     None
 }
 
-/// File given on the command line (`perpetual notes.md`), opened at launch.
+/// Files the system asked the app to open (Finder's "Open With", a double click), waiting for the
+/// page to take them. On macOS they arrive as an event, even at launch, before the page exists.
+struct OpenedFiles(Mutex<Vec<String>>);
+
+/// File opened at launch: one from the system, or the one given on the command line
+/// (`perpetual notes.md`).
 #[tauri::command]
-fn initial_file() -> Option<String> {
-    std::env::args().skip(1).find(|a| !a.starts_with('-'))
+fn initial_file(opened: tauri::State<OpenedFiles>) -> Option<String> {
+    let first = opened.0.lock().ok().and_then(|mut v| if v.is_empty() { None } else { Some(v.remove(0)) });
+    first.or_else(|| std::env::args().skip(1).find(|a| !a.starts_with('-')))
+}
+
+/// Files the system asked to open since the last call, oldest first.
+#[tauri::command]
+fn take_opened_files(opened: tauri::State<OpenedFiles>) -> Vec<String> {
+    opened.0.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
 }
 
 /// Where the knowledge index of a vault lives: the app's data folder, never inside the vault.
@@ -278,6 +291,7 @@ async fn ai_claude(app: tauri::AppHandle, req: ClaudeRequest) -> Result<serde_js
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(OpenedFiles(Mutex::new(Vec::new())))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -291,10 +305,33 @@ pub fn run() {
             scan_vault,
             vault_root,
             initial_file,
+            take_opened_files,
             knowledge_load,
             knowledge_save,
             ai_claude
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                let files: Vec<String> = urls
+                    .iter()
+                    .filter_map(|u| u.to_file_path().ok())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                if files.is_empty() {
+                    return;
+                }
+                if let Ok(mut pending) = app.state::<OpenedFiles>().0.lock() {
+                    pending.extend(files);
+                }
+                let _ = app.emit("files-opened", ());
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_focus();
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }
