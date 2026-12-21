@@ -22,6 +22,7 @@ import { createSearch } from "./search";
 import {
   currentEcosystem,
   ecosystemView,
+  aiNoteState,
   learnNote,
   learnStatus,
   learnVault,
@@ -404,6 +405,8 @@ function renderStatus() {
   const rel = relTo(vault.root, tab.nav.path);
   const back = rel ? backlinksOf(rel).length : 0;
   const item = (s: string) => Object.assign(document.createElement("div"), { className: "status-bar-item", textContent: s });
+  const ai = learnStatus.busy ? null : aiNoteState(rel ? vault.byRel.get(rel) : undefined);
+  if (ai) bar.append(Object.assign(item(ai.text), { title: ai.title }));
   bar.append(
     item(`${back} ${back === 1 ? "backlink" : "backlinks"}`),
     item(`${words} ${words === 1 ? "word" : "words"}`),

@@ -162,6 +162,23 @@ export function learnNote(file: VaultFile, front = false): boolean {
   return true;
 }
 
+/** What the AI did with a note, for the status bar. */
+export function aiNoteState(file: VaultFile | undefined): { text: string; title: string } | null {
+  if (!file || file.ext !== "md" || !aiEnabled()) return null;
+  const body = splitFrontmatter(file.content ?? "").body;
+  if (body.trim().length < MIN_NOTE_CHARS) return { text: "AI: too short", title: `The AI reads notes with at least ${MIN_NOTE_CHARS} characters.` };
+  const known = store.notes[file.rel];
+  if (!known || known.hash !== hashText(body)) {
+    const queued = queue.some((j) => j.kind === "note" && j.rel === file.rel) || (running?.kind === "note" && running.rel === file.rel);
+    return { text: queued ? "AI: reading soon" : "AI: not read", title: "The AI reads a note when you open or change it." };
+  }
+  const n = known.links.length;
+  return {
+    text: n ? `AI: ${n} link ${n === 1 ? "idea" : "ideas"}` : "AI: read",
+    title: n ? "See the Link windows beside the note." : "Read. It found no other note this one talks about without linking to it.",
+  };
+}
+
 export function learnVault(): number {
   let n = 0;
   for (const f of [...vault.files].sort((a, b) => b.mtime - a.mtime)) if (learnNote(f)) n++;
