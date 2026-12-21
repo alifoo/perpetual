@@ -13,7 +13,7 @@ import { icon } from "../icons";
 import { kindOf } from "../kinds";
 import { resolveLink, vault, type VaultFile } from "../vault";
 
-/** The same graph options as Obsidian, with the same ranges. */
+/** The graph options and their ranges. */
 type GraphSettings = {
   search: string;
   tags: boolean;
@@ -342,7 +342,7 @@ export function renderGraph(
       }
     }
 
-    // Labels: appear with zoom (Obsidian's "text fade"), always on the focused node and its neighbors.
+    // Labels: appear with zoom ("text fade"), always on the focused node and its neighbors.
     const k0 = 0.4 * 2 ** -s.textFade;
     const labelAlpha = Math.min(1, Math.max(0, (k - k0) / (k0 * 0.7)));
     ctx.font = `${11 / k}px ${C.font}`;
@@ -507,7 +507,7 @@ export function renderGraph(
 
   wrap.append(controls());
 
-  // ---------- Settings panel (top right corner, as in Obsidian) ----------
+  // ---------- Settings panel (top right corner) ----------
 
   function controls(): HTMLElement {
     const panel = document.createElement("div");

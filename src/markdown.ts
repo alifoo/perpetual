@@ -81,7 +81,7 @@ function renderHtml(text: string, ctx: Ctx): string {
 
 const CALLOUT = /^\[!([\w-]+)\]([+-]?)\s*(.*)$/;
 
-/** Obsidian Markdown as safe HTML, already wired to the vault's files. */
+/** Markdown with wikilinks and embeds as safe HTML, already wired to the vault's files. */
 export function renderMarkdown(text: string, path: string | null): HTMLElement {
   const el = document.createElement("div");
   el.className = "markdown-rendered";

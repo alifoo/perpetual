@@ -132,7 +132,7 @@ export function renderBase(container: HTMLElement, text: string, path: string, o
   }
 
   function nameCell(file: VaultFile, key: string, ctx: Ctx): Node {
-    // The name column opens the file, as in Obsidian.
+    // The name column opens the file.
     if (key === "file.name" || key === "file.basename") return cell(new LinkRef(file.rel, file, file.ext === "md" ? file.basename : file.name));
     return cell(safe(key, ctx));
   }

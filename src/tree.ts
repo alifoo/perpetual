@@ -29,7 +29,7 @@ export function createTree(nav: HTMLElement, h: TreeHandlers) {
     el.dataset.path = e.path;
     const ext = extOf(e.name);
     const supported = !e.is_dir && kindOf(e.path) !== null;
-    // As in Obsidian: the name without extension; files that are not notes show it in a tag.
+    // The name without extension; files that are not notes show it in a tag.
     const label = e.is_dir || !ext ? e.name : e.name.slice(0, -(ext.length + 1));
     el.innerHTML = `${e.is_dir ? icon("chevronRight", "collapse-icon") : ""}<span class="tree-item-inner"></span>${
       !e.is_dir && ext && ext !== "md" ? `<span class="nav-file-tag">${ext}</span>` : ""

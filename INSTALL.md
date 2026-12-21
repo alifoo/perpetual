@@ -12,7 +12,7 @@
    xattr -dr com.apple.quarantine /Applications/Perpetual.app
    ```
 
-4. Open Perpetual and choose a folder of notes (an Obsidian vault works as it is).
+4. Open Perpetual and choose a folder of notes. Any folder of Markdown files works as it is.
 
 On an Intel Mac, build it from source for now (see below).
 

@@ -1,4 +1,4 @@
-/** The formats Obsidian opens, and how the app shows each one. */
+/** The file formats the app opens, and how it shows each one. */
 export type Kind = "markdown" | "canvas" | "base" | "image" | "audio" | "video" | "pdf";
 
 const EXT: Record<string, Kind> = {

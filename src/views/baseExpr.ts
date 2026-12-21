@@ -1,7 +1,7 @@
 import { resolveLink, type VaultFile } from "../vault";
 
 /**
- * The Obsidian Bases language (filters and formulas): own parser, no
+ * The bases language (filters and formulas): own parser, no
  * eval, with the operators, the file.* fields and the most used functions and methods.
  */
 
@@ -454,7 +454,7 @@ function member(o: unknown, prop: string, ctx: Ctx): unknown {
     return parts[prop] ?? null;
   }
   if ((typeof o === "string" || Array.isArray(o)) && prop === "length") return o.length;
-  // Date minus date gives milliseconds; as in Obsidian, (a - b).days reads that as a duration.
+  // Date minus date gives milliseconds; (a - b).days reads that as a duration.
   if (typeof o === "number" && prop in MS_IN) return Math.floor(o / (MS_IN[prop] ?? 1));
   if (o && typeof o === "object") return norm((o as Record<string, unknown>)[prop]);
   return null;

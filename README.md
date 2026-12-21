@@ -2,7 +2,7 @@
 
 A desktop notebook for what you're learning. You write notes as plain Markdown files, and Perpetual reads them to show what you know, what you're close to knowing and which notes should link to each other.
 
-It opens any folder of Markdown files, including an Obsidian vault, and keeps everything on your computer. Runs on macOS, Windows and Linux (built with [Tauri](https://tauri.app)).
+It opens any folder of Markdown files and keeps everything on your computer. Runs on macOS, Windows and Linux (built with [Tauri](https://tauri.app)).
 
 Download and install: [INSTALL.md](INSTALL.md) or [tryperpetual.app](https://tryperpetual.app).
 
@@ -16,7 +16,7 @@ Download and install: [INSTALL.md](INSTALL.md) or [tryperpetual.app](https://try
 ## Features
 
 - Markdown editing and reading, with `[[wikilinks]]`, embeds, callouts, tasks and tables. Renaming a note updates the links to it.
-- Opens Obsidian canvases, bases, images, audio, video and PDF.
+- Opens canvases (JSON Canvas), bases, images, audio, video and PDF.
 - Graph of the vault, full-text search and quick open (⌘O).
 - AI that reads each note when you open or change it, through the [Claude Code](https://claude.com/claude-code) command on your computer or any local model with an OpenAI-compatible server (llama.cpp, Ollama, LM Studio). It can also be off.
 - "Review with AI" (⌘⇧R) checks a note for mistakes and asks you questions about it.

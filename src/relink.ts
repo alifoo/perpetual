@@ -1,5 +1,5 @@
 /**
- * Keeps links pointing at a file after it is renamed or its folder is, as Obsidian does: every
+ * Keeps links pointing at a file after it is renamed or its folder is: every
  * [[wikilink]] and [text](path) that led to a moved file is rewritten to its new place, keeping
  * the heading (#), the alias (|) and the embed mark (!). A link keeps its form: a bare name stays
  * a bare name, a path stays a path, a relative path stays relative.

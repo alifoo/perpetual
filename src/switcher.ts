@@ -26,7 +26,7 @@ export type SwitcherHandlers = {
   create: (name: string) => void;
 };
 
-/** Obsidian quick switcher (⌘O): type, arrows, Enter opens, ⌘Enter opens in a new tab. */
+/** Quick switcher (⌘O): type, arrows, Enter opens, ⌘Enter opens in a new tab. */
 export function openSwitcher(h: SwitcherHandlers) {
   const bg = document.createElement("div");
   bg.className = "modal-container";

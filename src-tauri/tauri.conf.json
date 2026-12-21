@@ -64,8 +64,8 @@
         "ext": [
           "canvas"
         ],
-        "name": "Obsidian canvas",
-        "description": "Obsidian canvas",
+        "name": "Canvas",
+        "description": "Canvas",
         "role": "Editor",
         "rank": "Alternate"
       },
@@ -73,8 +73,8 @@
         "ext": [
           "base"
         ],
-        "name": "Obsidian base",
-        "description": "Obsidian base",
+        "name": "Base",
+        "description": "Base",
         "role": "Viewer",
         "rank": "Alternate"
       }

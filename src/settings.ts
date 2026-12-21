@@ -427,8 +427,8 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       title.textContent = "About";
       const p = document.createElement("p");
       p.className = "setting-item-description";
-      p.textContent = "Perpetual. A notebook for a lifetime of learning. Opens Obsidian vaults: notes, canvases, bases, images, audio, video and PDF.";
-      void getVersion().then((v) => (p.textContent = `Perpetual ${v}. A notebook for a lifetime of learning. Opens Obsidian vaults: notes, canvases, bases, images, audio, video and PDF.`));
+      p.textContent = "Perpetual. A notebook for a lifetime of learning. Opens notes, canvases, bases, images, audio, video and PDF.";
+      void getVersion().then((v) => (p.textContent = `Perpetual ${v}. A notebook for a lifetime of learning. Opens notes, canvases, bases, images, audio, video and PDF.`));
       content.append(p);
     }
   }

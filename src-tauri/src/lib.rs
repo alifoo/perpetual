@@ -150,7 +150,7 @@ async fn scan_vault(root: String) -> Vec<VaultFile> {
     out
 }
 
-/// The Obsidian vault folder holding the file (the first one above it with `.obsidian`).
+/// The vault folder holding the file: the first folder above it with a `.obsidian` settings folder.
 #[tauri::command]
 fn vault_root(path: String) -> Option<String> {
     let mut dir = Path::new(&path).parent();

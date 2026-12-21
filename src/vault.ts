@@ -125,7 +125,7 @@ function addToIndex(f: VaultFile) {
 }
 
 /**
- * Finds a link's file like Obsidian: path from the vault root, path
+ * Finds a link's file: path from the vault root, path
  * relative to the note, or just the name (the one closest to the note when there are several).
  */
 export function resolveLink(target: string, fromRel: string | null = null): VaultFile | null {

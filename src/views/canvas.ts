@@ -30,7 +30,7 @@ type CEdge = {
   label?: string;
 };
 
-/** The six preset JSON Canvas colors, in Obsidian's tones. */
+/** The six preset JSON Canvas colors. */
 const PRESET: Record<string, string> = {
   "1": "#e93147",
   "2": "#ec7500",

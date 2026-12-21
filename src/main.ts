@@ -586,7 +586,7 @@ onKnowledgeChange(() => {
   renderStatus();
 });
 
-// ---------- Saving (automatic, as in Obsidian) ----------
+// ---------- Saving (automatic) ----------
 
 function onEdit() {
   const tab = editorOwner;
@@ -658,7 +658,7 @@ async function newNote(dir = vault.root, name?: string) {
   active.mode = "edit";
   renderView(true);
   if (!name) {
-    // As in Obsidian: a new note opens with its title selected, ready to rename.
+    // A new note opens with its title selected, ready to rename.
     const t = content.querySelector<HTMLElement>(".inline-title");
     if (t) {
       t.focus();
@@ -685,7 +685,7 @@ async function renamePath(from: string, newBase: string) {
   if (to === from) return;
   for (const t of tabs) await flushSave(t);
 
-  // Links in other notes follow the file, as in Obsidian. They are worked out before the move,
+  // Links in other notes follow the file. They are worked out before the move,
   // while the index still knows where each link leads.
   const fromRel = relTo(vault.root, from);
   const toRel = relTo(vault.root, to);
@@ -798,7 +798,7 @@ async function openVaultDialog() {
 }
 
 async function openFileDialog() {
-  const p = await open({ multiple: false, filters: [{ name: "Obsidian files", extensions: ALL_EXT }] });
+  const p = await open({ multiple: false, filters: [{ name: "Notes and files", extensions: ALL_EXT }] });
   if (typeof p === "string") await openPath(p);
 }
 

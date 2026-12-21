@@ -3,7 +3,7 @@
  * blue-grey source list, inset fields, glass dots) in a clean layout. Notes are sheets of paper
  * on a desk ruled like a notebook; the AI's windows dock to the sheet's right edge.
  * Manrope for the interface and headings, Literata for the text of notes, Monaco for code.
- * The Obsidian-named variables (--background-*, --text-*) point at the tokens here.
+ * The theme variables (--background-*, --text-*) point at the tokens here.
  */
 :root {
   --ui: "Manrope Variable", "Lucida Grande", system-ui, sans-serif;
