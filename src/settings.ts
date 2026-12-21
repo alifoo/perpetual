@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { resizableDialog } from "./resize";
 import type { SyncInfo } from "./sync";
@@ -426,7 +427,8 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       title.textContent = "About";
       const p = document.createElement("p");
       p.className = "setting-item-description";
-      p.textContent = "Perpetual 0.2.0. A notebook for a lifetime of learning. Opens Obsidian vaults: notes, canvases, bases, images, audio, video and PDF.";
+      p.textContent = "Perpetual. A notebook for a lifetime of learning. Opens Obsidian vaults: notes, canvases, bases, images, audio, video and PDF.";
+      void getVersion().then((v) => (p.textContent = `Perpetual ${v}. A notebook for a lifetime of learning. Opens Obsidian vaults: notes, canvases, bases, images, audio, video and PDF.`));
       content.append(p);
     }
   }
