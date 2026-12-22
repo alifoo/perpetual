@@ -207,5 +207,13 @@ export function updateNote(path: string, content: string) {
   emit();
 }
 
+/** Forgets a file that was removed, without rereading the vault. */
+export function dropFile(path: string) {
+  const rel = relTo(vault.root, path);
+  if (!rel || !vault.byRel.has(rel)) return;
+  reindex(vault.files.filter((x) => x.rel !== rel));
+  emit();
+}
+
 /** Notes that point to this file. */
 export const backlinksOf = (rel: string) => vault.files.filter((f) => f.links.includes(rel));

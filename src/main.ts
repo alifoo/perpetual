@@ -19,6 +19,7 @@ import { icon, type IconName } from "./icons";
 import { ALL_EXT, baseName, extOf, fileName, isText, joinPath, type Kind, kindOf, parentDir, relTo } from "./kinds";
 import { renderMarkdown } from "./markdown";
 import { createSearch } from "./search";
+import type { DrawingFiles } from "./inkDrawings";
 import { captureInk, createInkPage, inkMarksFor, inkNoteChanged, inkTexts, type InkMode, loadInk, markInkInHtml, moveInk } from "./ink";
 import { createGithubRepo, onSyncChange, startSync, syncInfo, syncNow, syncOn, syncState } from "./sync";
 import {
@@ -42,7 +43,7 @@ import { applyAppearance, openSettings, type Section, type Settings, saveSetting
 import { openSwitcher } from "./switcher";
 import { createTree } from "./tree";
 import { promptText, showMenu } from "./ui";
-import { backlinksOf, loadVault, onVaultChange, resolveLink, updateNote, vault } from "./vault";
+import { backlinksOf, dropFile, loadVault, onVaultChange, resolveLink, updateNote, vault } from "./vault";
 import { movesFor, rewriteLinks } from "./relink";
 import { renderBase } from "./views/base";
 import { renderCanvas } from "./views/canvas";
@@ -364,6 +365,39 @@ function renderView(fresh = false) {
   renderLearn();
 }
 
+/** The drawings of a note: SVG files in its folder, named after it. */
+function drawingFiles(rel: string): DrawingFiles {
+  const root = vault.root ?? "";
+  const folder = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/") + 1) : "";
+  const pathOf = (name: string) => resolveLink(name, rel)?.path ?? joinPath(root, folder + name);
+  const made = new Set<string>();
+  return {
+    read: (name) => {
+      const file = resolveLink(name, rel);
+      return file ? invoke<string>("read_file", { path: file.path }) : Promise.resolve(null);
+    },
+    write: async (name, svg) => {
+      const path = pathOf(name);
+      await invoke("write_file", { path, contents: svg });
+      updateNote(path, svg);
+    },
+    // A name no other file has anywhere, so that `![[name]]` can only mean this one.
+    fresh: () => {
+      const base = `${baseName(rel)} drawing`;
+      let name = `${base}.svg`;
+      for (let n = 2; vault.byName.has(name.toLowerCase()) || made.has(name); n++) name = `${base} ${n}.svg`;
+      made.add(name);
+      return name;
+    },
+    remove: async (name) => {
+      const file = resolveLink(name, rel);
+      if (!file || backlinksOf(file.rel).some((f) => f.rel !== rel)) return;
+      await invoke("remove_drawing", { path: file.path });
+      dropFile(file.path);
+    },
+  };
+}
+
 /** The handwriting page of a note, writing into the tab's text whether or not the editor shows it. */
 function inkPage(tab: Tab, signal: AbortSignal): HTMLElement {
   const rel = vault.root && tab.nav.path ? relTo(vault.root, tab.nav.path) : null;
@@ -386,6 +420,7 @@ function inkPage(tab: Tab, signal: AbortSignal): HTMLElement {
         .slice(0, 300)
         .map((f) => f.basename),
     language: () => noteLanguage(rel),
+    drawings: drawingFiles(rel),
   });
   signal.addEventListener("abort", () => page.destroy(), { once: true });
   return page.el;

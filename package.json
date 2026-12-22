@@ -28,6 +28,7 @@
     "@tauri-apps/plugin-opener": "^2",
     "d3-force": "^3.0.1",
     "dompurify": "^3.5.1",
+    "katex": "0.19.1",
     "marked": "^18.4.2",
     "pdfjs-dist": "^6.5.438",
     "yaml": "^2.9.1"

@@ -1,10 +1,12 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { joinPath, kindOf, parentDir } from "./kinds";
+import { extOf, joinPath, kindOf, parentDir } from "./kinds";
+import { drawMath, mathInMarkdown } from "./math";
 import { linkTarget, resolveLink, splitFrontmatter, vault } from "./vault";
 
 marked.setOptions({ gfm: true, breaks: false });
+marked.use(mathInMarkdown);
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
@@ -86,7 +88,7 @@ export function renderMarkdown(text: string, path: string | null): HTMLElement {
   const el = document.createElement("div");
   el.className = "markdown-rendered";
   el.innerHTML = DOMPurify.sanitize(renderHtml(text, { path, depth: 0 }), {
-    ADD_ATTR: ["data-href", "data-heading", "data-asset", "data-size", "controls"],
+    ADD_ATTR: ["data-href", "data-heading", "data-asset", "data-size", "data-tex", "controls"],
     ADD_TAGS: ["audio", "video"],
   });
   const dir = path ? parentDir(path) : null;
@@ -94,7 +96,9 @@ export function renderMarkdown(text: string, path: string | null): HTMLElement {
   // Local files only get the file protocol address after sanitizing.
   for (const node of el.querySelectorAll<HTMLElement>("[data-asset]")) {
     const p = node.dataset.asset ?? "";
-    node.setAttribute("src", convertFileSrc(p));
+    // A drawing changes while its note is open: its time of change makes the picture load again.
+    const mtime = vault.files.find((f) => f.path === p)?.mtime;
+    node.setAttribute("src", extOf(p) === "svg" && mtime ? `${convertFileSrc(p)}?v=${mtime}` : convertFileSrc(p));
     const [w, h] = (node.dataset.size ?? "").split("x");
     if (w) node.style.width = `${w}px`;
     if (h) node.style.height = `${h}px`;
@@ -149,5 +153,6 @@ export function renderMarkdown(text: string, path: string | null): HTMLElement {
   for (const h of el.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")) {
     h.dataset.heading = h.textContent ?? "";
   }
+  void drawMath(el);
   return el;
 }

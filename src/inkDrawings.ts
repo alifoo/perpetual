@@ -1,0 +1,134 @@
+import { lineWidth } from "./brush";
+import { boundsOf, fromSvg, rowsOf, toSvg } from "./inkDraw";
+import { ROW_H, STRIDE } from "./inkPage";
+
+/**
+ * The drawings of an open ink page. Each one is an SVG file beside the note, shown where the note
+ * has `![[its name]]` on a line of its own. The file is the drawing: its strokes are read from it
+ * when the page opens and written back as they change, so they sync like any other file. Only the
+ * row it was drawn on, which the note cannot say, is kept with the page's ink.
+ */
+
+/** The drawing files of a note, by file name. */
+export type DrawingFiles = {
+  read: (name: string) => Promise<string | null>;
+  write: (name: string, svg: string) => Promise<void>;
+  /** A name no file in the vault has. */
+  fresh: () => string;
+  remove: (name: string) => Promise<void>;
+};
+
+export type DrawnStroke = { id: string; at: number; pts: number[]; pen?: number[] };
+export type Drawing = { name: string; row: number; rows: number; strokes: DrawnStroke[] };
+
+export class Drawings {
+  private readonly all = new Map<string, Drawing>();
+  private readonly asked = new Set<string>();
+  private readonly timers = new Map<string, number>();
+  private readonly files: DrawingFiles;
+  private readonly rows: Record<string, number>;
+  private readonly changed: () => void;
+  private readonly failed: (e: unknown) => void;
+
+  constructor(files: DrawingFiles, rows: Record<string, number>, changed: () => void, failed: (e: unknown) => void) {
+    this.files = files;
+    this.rows = rows;
+    this.changed = changed;
+    this.failed = failed;
+  }
+
+  /** The drawings among the files a note shows. Those not read yet are read, and `changed` runs. */
+  shown(names: string[]): Map<string, Drawing> {
+    const out = new Map<string, Drawing>();
+    for (const name of names) {
+      const d = this.all.get(name);
+      if (d) out.set(name, d);
+      else if (!this.asked.has(name)) {
+        this.asked.add(name);
+        void this.files.read(name).then((svg) => {
+          const row = this.rows[name] ?? 0;
+          const strokes = svg === null ? null : fromSvg(svg, row);
+          if (!strokes?.length || this.all.has(name)) return;
+          this.all.set(name, { name, row, rows: rowsOf(boundsOf(strokes)).rows, strokes: strokes.map((pts, i) => ({ id: `${name}#${i}`, at: 0, pts })) });
+          this.changed();
+        }, this.failed);
+      }
+    }
+    return out;
+  }
+
+  /** Whether the page remembers where this drawing was drawn. */
+  placed(name: string): boolean {
+    return this.rows[name] !== undefined;
+  }
+
+  create(strokes: DrawnStroke[]): Drawing {
+    const name = this.files.fresh();
+    const d: Drawing = { name, row: 0, rows: 1, strokes: [] };
+    this.asked.add(name);
+    this.all.set(name, d);
+    this.add(d, strokes);
+    return d;
+  }
+
+  add(d: Drawing, strokes: DrawnStroke[]) {
+    d.strokes.push(...strokes);
+    this.touch(d);
+  }
+
+  /** Takes strokes out of a drawing and returns them. */
+  take(d: Drawing, ids: Set<string>): DrawnStroke[] {
+    const out = d.strokes.filter((s) => ids.has(s.id));
+    d.strokes = d.strokes.filter((s) => !ids.has(s.id));
+    if (d.strokes.length) this.touch(d);
+    return out;
+  }
+
+  /** The drawing is gone from the note: so is its file. */
+  drop(d: Drawing) {
+    clearTimeout(this.timers.get(d.name));
+    this.timers.delete(d.name);
+    this.all.delete(d.name);
+    delete this.rows[d.name];
+    void this.files.remove(d.name).catch(this.failed);
+  }
+
+  /** Moves a drawing to the row the page gives it. */
+  move(d: Drawing, row: number) {
+    const dy = (row - d.row) * ROW_H;
+    for (const s of d.strokes)
+      for (const pts of s.pen ? [s.pts, s.pen] : [s.pts]) for (let i = 1; i < pts.length; i += STRIDE) pts[i] = Math.round(((pts[i] ?? 0) + dy) * 10) / 10;
+    d.row = row;
+    this.rows[d.name] = row;
+  }
+
+  /** Writes at once what is waiting to be written. */
+  flush() {
+    for (const [name, t] of this.timers) {
+      clearTimeout(t);
+      const d = this.all.get(name);
+      if (d) this.write(d);
+    }
+    this.timers.clear();
+  }
+
+  private touch(d: Drawing) {
+    const { row, rows } = rowsOf(boundsOf(d.strokes.map((s) => s.pts)));
+    d.row = row;
+    d.rows = rows;
+    this.rows[d.name] = row;
+    clearTimeout(this.timers.get(d.name));
+    this.timers.set(
+      d.name,
+      window.setTimeout(() => {
+        this.timers.delete(d.name);
+        this.write(d);
+      }, 500),
+    );
+  }
+
+  private write(d: Drawing) {
+    const svg = toSvg(d.strokes.map((s) => s.pts), d.row, (p) => lineWidth(p, 1));
+    void this.files.write(d.name, svg).catch(this.failed);
+  }
+}

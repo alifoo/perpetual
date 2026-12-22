@@ -57,6 +57,17 @@ fn create_file(path: String, contents: String) -> Result<(), String> {
         .map_err(|e| format!("Could not create {path}: {e}"))
 }
 
+/// Removes the file of a drawing whose last stroke was erased. Refuses any file the ink page did not
+/// make, which its mark tells.
+#[tauri::command]
+fn remove_drawing(path: String) -> Result<(), String> {
+    let svg = read_file(path.clone())?;
+    if !path.to_lowercase().ends_with(".svg") || !svg.contains("data-perpetual-ink=\"1\"") {
+        return Err(format!("{path} is not a drawing made here"));
+    }
+    fs::remove_file(&path).map_err(|e| format!("Could not remove {path}: {e}"))
+}
+
 #[tauri::command]
 fn create_dir(path: String) -> Result<(), String> {
     fs::create_dir_all(&path).map_err(|e| format!("Could not create the folder {path}: {e}"))
@@ -361,6 +372,7 @@ pub fn run() {
             read_file,
             write_file,
             create_file,
+            remove_drawing,
             create_dir,
             rename_path,
             exists,
@@ -408,4 +420,25 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remove_drawing;
+    use std::fs;
+
+    #[test]
+    fn only_drawings_made_here_are_removed() {
+        let dir = std::env::temp_dir().join(format!("perpetual-drawing-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        fs::write(path("mine.svg"), "<svg data-perpetual-ink=\"1\"></svg>").unwrap();
+        fs::write(path("other.svg"), "<svg></svg>").unwrap();
+        fs::write(path("note.md"), "about data-perpetual-ink=\"1\"").unwrap();
+        assert!(remove_drawing(path("mine.svg")).is_ok());
+        assert!(remove_drawing(path("other.svg")).is_err());
+        assert!(remove_drawing(path("note.md")).is_err());
+        assert!(!dir.join("mine.svg").exists() && dir.join("other.svg").exists() && dir.join("note.md").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

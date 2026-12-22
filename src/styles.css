@@ -345,6 +345,9 @@ button.mod-cta:active { filter: brightness(0.9); }
 .markdown-rendered pre code { padding: 0; background: none; color: inherit; }
 .markdown-rendered hr { border: 0; border-top: 1px solid var(--line-soft); margin: 2em 0; }
 .markdown-rendered img { max-width: 100%; border-radius: 4px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.18); }
+.markdown-rendered .math.is-block { display: block; overflow-x: auto; overflow-y: hidden; padding: 4px 0; text-align: center; }
+.markdown-rendered .math.is-wrong { font-family: var(--mono, monospace); font-size: 0.9em; text-decoration: underline wavy #c4452f; text-underline-offset: 3px; }
+.markdown-rendered img[data-asset$=".svg"] { box-shadow: none; }
 .markdown-rendered mark { background: var(--mark); color: inherit; padding: 0 0.15em; border-radius: 2px; }
 /* Tabelas como as listas do Finder: cabeçalho em degradê e linhas listradas de azul. */
 .markdown-rendered table { border-collapse: separate; border-spacing: 0; font-size: 0.9em; border: 1px solid var(--well-line); border-radius: 6px; overflow: hidden; }
@@ -832,6 +835,9 @@ select.dropdown {
 .ink-tool.is-on { background: #e8f1fd; border-color: #b9d3f4; color: #1f62c4; }
 .ink-tool .svg-icon { width: 15px; height: 15px; }
 .ink-status { min-width: 0; flex: 0 1 auto; margin-left: 8px; font: 13px/1.3 var(--ui); color: #6b7383; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ink-flip { flex: none; height: 26px; margin-left: 6px; padding: 0 10px; border: 1px solid rgb(0 0 0 / 0.1); border-radius: 13px; background: #fff; color: #4a5262; font: 12.5px/1 var(--ui); white-space: nowrap; }
+.ink-flip:hover { background: #f4f6f9; }
+.ink-flip[hidden] { display: none; }
 .ink-surface { position: relative; background: #fff; }
 /* The canvas shows only the visible part of the page and sticks under the bar while the view scrolls. */
 .ink-canvas { position: sticky; top: 39px; display: block; width: 100%; touch-action: none; cursor: crosshair; background: #fff; }

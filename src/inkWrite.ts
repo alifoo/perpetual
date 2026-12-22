@@ -1,7 +1,9 @@
 import "@fontsource-variable/caveat";
 import "@fontsource/kalam/400.css";
 import "@fontsource/patrick-hand";
+import { lineWidth } from "./brush";
 import { handFont, handStyle, pickGlyph as learnedGlyph } from "./hand";
+import { INK, PAGE_W, ROW_H, STRIDE } from "./inkPage";
 
 /**
  * Whether the note is drawn with the person's learned letters and style. Off: the note is drawn in
@@ -10,7 +12,6 @@ import { handFont, handStyle, pickGlyph as learnedGlyph } from "./hand";
  */
 const DRAW_LEARNED = false;
 const pickGlyph = (c: string, off: number) => (DRAW_LEARNED ? learnedGlyph(c, off) : null);
-import { lineWidth } from "./brush";
 
 /**
  * Writes a note by hand on the ink page: the markdown read as lines of text, laid out on the
@@ -21,19 +22,10 @@ import { lineWidth } from "./brush";
  * flows around. When text typed above pushes into it, the box moves down or right with it.
  */
 
-/** Page units: the page is always this wide, and drawn scaled to the width it gets. */
-export const PAGE_W = 820;
-export const TOP = 36;
-export const ROW_H = 56;
-/** Four numbers a point in a stroke: x, y, pressure, milliseconds since the stroke began. */
-export const STRIDE = 4;
+export { baselineOf, INK, PAGE_W, ROW_H, STRIDE, TOP } from "./inkPage";
 export const LEFT = 44;
 export const RIGHT = PAGE_W - 40;
-export const INK = "#1b1f27";
 const INDENT = 26;
-
-/** Where letters sit on a row: just above its ruled line. */
-export const baselineOf = (row: number) => TOP + (row + 1) * ROW_H - 9;
 
 export const FONTS = [
   { label: "Caveat", family: "Caveat Variable", hint: "Loose and joined" },
@@ -192,7 +184,15 @@ export function drawWord(ctx: CanvasRenderingContext2D, pen: Pen, chars: VChar[]
 
 // ---------- Reading the markdown ----------
 
-type Line = { from: number; to: number; chars: VChar[]; size: number; indent: number; blank: boolean };
+type Line = { from: number; to: number; chars: VChar[]; size: number; indent: number; blank: boolean; embed?: string };
+
+/** A line that only shows an SVG file: where a drawing is. */
+const EMBED_LINE = /^\s*!\[\[([^\]|#]+\.svg)(?:\|[^\]]*)?\]\]\s*$/i;
+
+/** The SVG files a note shows on lines of their own, and where those lines are. */
+export function embedLines(doc: string): { name: string; from: number; to: number }[] {
+  return readLines(doc).lines.flatMap((l) => (l.embed ? [{ name: l.embed, from: l.from, to: l.to }] : []));
+}
 
 const HEADING_SIZE = [1.5, 1.3, 1.15, 1.08, 1.04, 1];
 
@@ -252,6 +252,11 @@ function readLines(doc: string): { lines: Line[]; bodyStart: number } {
       lines.push(line);
       continue;
     }
+    const embed = EMBED_LINE.exec(text)?.[1];
+    if (embed) {
+      lines.push({ ...line, embed });
+      continue;
+    }
     if (!text.trim() || /^\s*(\*\*\*|---|___)\s*$/.test(text)) {
       line.blank = true;
       lines.push(line);
@@ -285,13 +290,19 @@ function readLines(doc: string): { lines: Line[]; bodyStart: number } {
 /** What the person wrote by hand: where its text is in the note and where its strokes are. */
 export type Box = { id: string; from: number; to: number; row: number; x0: number; x1: number };
 
+/** A drawing in the layout: the row it was drawn on (null when the page never had it) and its size. */
+export type DrawBox = { row: number | null; rows: number; x0: number; x1: number };
+
 export type Placed =
+  | { kind: "drawing"; line: number; row: number; rows: number; x: number; w: number; name: string; end: number }
   | { kind: "word"; line: number; row: number; x: number; w: number; size: number; chars: VChar[]; end: number }
   | { kind: "box"; line: number; row: number; x: number; w: number; id: string; end: number; dx: number; dy: number };
 
 export type Layout = { items: Placed[]; lines: { to: number; lastRow: number }[]; rows: number; bodyStart: number };
 
-export function layoutPage(doc: string, boxes: Box[], pen: Pen): Layout {
+const lastRowOf = (it: Placed) => (it.kind === "drawing" ? it.row + it.rows - 1 : it.row);
+
+export function layoutPage(doc: string, boxes: Box[], pen: Pen, drawings: Map<string, DrawBox>): Layout {
   const { lines, bodyStart } = readLines(doc);
   const items: Placed[] = [];
   const lineInfo: Layout["lines"] = [];
@@ -305,6 +316,19 @@ export function layoutPage(doc: string, boxes: Box[], pen: Pen): Layout {
       continue;
     }
     const li = lineInfo.length;
+    const d = line.embed ? drawings.get(line.embed) : undefined;
+    if (d && line.embed) {
+      // Where it was drawn, even beside the text above it, unless something is written there.
+      const wanted = d.row ?? row;
+      const free = wanted >= row || !items.some((it) => lastRowOf(it) >= wanted && it.row < wanted + d.rows && it.x < d.x1 && it.x + it.w > d.x0);
+      const at = free ? wanted : row;
+      items.push({ kind: "drawing", line: li, row: at, rows: d.rows, x: d.x0, w: d.x1 - d.x0, name: line.embed, end: line.to });
+      lineInfo.push({ to: line.to, lastRow: at + d.rows - 1 });
+      row = Math.max(row, at + d.rows);
+      // The blank line the note needs after a drawing takes no row: writing right below it stays there.
+      blankBefore = true;
+      continue;
+    }
     const here = boxes.filter((b) => b.from >= line.from && b.to <= line.to).sort((a, b) => a.from - b.from);
     const left = LEFT + line.indent * INDENT;
     let x = left;
@@ -385,9 +409,20 @@ export function insertionFor(layout: Layout, row: number, x: number): { at: numb
   if (prev < 0) return { at: layout.bodyStart, before: "", after: next ? gap(row, next.row) : "" };
   const p = items[prev];
   if (!p) return { at: layout.bodyStart, before: "", after: "" };
+  if (p.kind === "drawing") return { at: p.end, before: "\n\n", after: "" };
   if (p.row === row) return { at: p.end, before: " ", after: "" };
   const lastOfLine = !next || next.line !== p.line;
   if (!lastOfLine) return { at: p.end, before: " ", after: "" };
   const line = layout.lines[p.line];
   return { at: line?.to ?? p.end, before: gap(line?.lastRow ?? p.row, row), after: "" };
+}
+
+/** Where a drawing made at (row, x) goes in the note: a paragraph of its own, after what is above it. */
+export function drawingInsertion(layout: Layout, doc: string, row: number, x: number): { at: number; before: string; after: string } {
+  let line = -1;
+  for (const it of layout.items) if (it.row < row || (it.row === row && it.x + it.w <= x)) line = Math.max(line, it.line);
+  const at = layout.lines[line]?.to ?? layout.bodyStart;
+  const rest = doc.slice(at);
+  const after = !rest.trim() || rest.startsWith("\n\n") ? "" : rest.startsWith("\n") ? "\n" : "\n\n";
+  return { at, before: line < 0 ? "" : "\n\n", after };
 }

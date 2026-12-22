@@ -16,12 +16,16 @@ import {
   currentPen,
   drawStroke,
   drawWord,
+  drawingInsertion,
+  embedLines,
   insertionFor,
   layoutPage,
   loadFonts,
 } from "./inkWrite";
 import { showMenu } from "./ui";
 import { openTeach } from "./inkTeach";
+import { boundsOf, looksDrawn, near, shapeOf, strokeOf, surrounded } from "./inkDraw";
+import { type Drawing, type DrawingFiles, Drawings, type DrawnStroke } from "./inkDrawings";
 import { brush, finishStroke, PenPath, setBrush, speedPressure, Stabilizer } from "./brush";
 
 /**
@@ -40,6 +44,11 @@ import { brush, finishStroke, PenPath, setBrush, speedPressure, Stabilizer } fro
  * new strokes on the same row start a new stretch.
  *
  * The strokes are kept with the text they became: what the page learns the handwriting from.
+ *
+ * What is drawn and not written (inkDraw.ts tells them apart by shape) goes to a drawing: an SVG
+ * file beside the note, embedded where it was drawn (inkDrawings.ts). Holding the pen still at the
+ * end of a line, an arrow or a shape straightens it. The bar offers to switch the last thing made
+ * between text and drawing, for when the page took it for the other.
  */
 
 export type InkMode = "off" | "ink" | "split";
@@ -54,9 +63,10 @@ const ENGINE: "own" | "vision" = localStorage.getItem("perpetual.inkEngine") ===
  * One stroke, pen down to pen up. `pts` is flat, four numbers a point: x and y in page units,
  * pressure 0 to 1, and milliseconds since the stroke began. `at` is when it began (epoch ms).
  * `pts` is what the brush drew; `pen` is where the pen went, which is what gets read (strokes
- * from before it was kept have only `pts`).
+ * from before it was kept have only `pts`). A `mark` is a line on the text, such as an underline:
+ * it stays on the page and is not read.
  */
-type Stroke = { id: string; seg: string; row: number; at?: number; pts: number[]; pen?: number[] };
+type Stroke = { id: string; seg: string; row: number; at?: number; pts: number[]; pen?: number[]; mark?: boolean };
 /** A stretch written by hand: its row, its text, where it is in the note, and its words on the page. */
 type Seg = {
   id: string;
@@ -67,7 +77,8 @@ type Seg = {
   detached?: boolean;
   words?: { x0: number; x1: number }[] | null;
 };
-type InkNote = { strokes: Stroke[]; segs: Seg[] };
+/** `drawings` has the row each drawing of the note was drawn on, by file name. */
+type InkNote = { strokes: Stroke[]; segs: Seg[]; drawings?: Record<string, number> };
 type Store = { version: 2; notes: Record<string, InkNote> };
 
 let store: Store = { version: 2, notes: {} };
@@ -279,6 +290,8 @@ export type InkHost = {
   words: () => string[];
   /** The language the note is written in ("Portuguese", "English"), when known. */
   language: () => string | undefined;
+  /** The note's drawings, files beside it. */
+  drawings: DrawingFiles;
 };
 
 let uid = 0;
@@ -338,6 +351,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     return b;
   };
   const penBtn = tool("pen", "Pen", "pencil");
+  const drawBtn = tool("draw", "Draw: nothing is read as text. Hold the pen still at the end to straighten a shape", "shapes");
   const eraseBtn = tool("eraser", "Eraser: touch a stroke to remove it", "eraser");
   const undoBtn = tool("undo", "Undo the last stroke (⌘Z)", "undo");
   const brushBtn = tool("brush", "Brush: stabilization and pressure", "brush");
@@ -365,7 +379,10 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       { label: "Forget my handwriting", danger: true, run: forgetHand },
     ]);
   };
-  bar.append(status, handBtn);
+  const flipBtn = document.createElement("button");
+  flipBtn.className = "ink-flip";
+  flipBtn.hidden = true;
+  bar.append(status, flipBtn, handBtn);
   const surface = document.createElement("div");
   surface.className = "ink-surface";
   const canvas = document.createElement("canvas");
@@ -425,18 +442,29 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     handBtn.textContent = letters ? `Your hand: ${letters} ${letters === 1 ? "letter" : "letters"}` : "Learning your hand";
   };
 
-  let erasing = false;
-  const setTool = (erase: boolean) => {
-    erasing = erase;
-    penBtn.classList.toggle("is-on", !erase);
-    eraseBtn.classList.toggle("is-on", erase);
-    canvas.classList.toggle("is-erasing", erase);
+  let using: "pen" | "draw" | "erase" = "pen";
+  const setTool = (t: typeof using) => {
+    using = t;
+    penBtn.classList.toggle("is-on", t === "pen");
+    drawBtn.classList.toggle("is-on", t === "draw");
+    eraseBtn.classList.toggle("is-on", t === "erase");
+    canvas.classList.toggle("is-erasing", t === "erase");
   };
-  penBtn.onclick = () => setTool(false);
-  eraseBtn.onclick = () => setTool(true);
-  setTool(false);
+  penBtn.onclick = () => setTool("pen");
+  drawBtn.onclick = () => setTool("draw");
+  eraseBtn.onclick = () => setTool("erase");
+  setTool("pen");
 
   const say = (text: string) => (status.textContent = text);
+  /** Offers to switch the last thing made between text and drawing. */
+  const offer = (label: string, run: () => void) => {
+    flipBtn.hidden = false;
+    flipBtn.textContent = label;
+    flipBtn.onclick = () => {
+      flipBtn.hidden = true;
+      run();
+    };
+  };
   const LOADING = "Loading handwriting recognition, the first time takes a moment...";
   if (!warmDone) say(LOADING);
   void warmUp().then(() => status.textContent === LOADING && say(""));
@@ -449,6 +477,27 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   let layout: Layout | null = null;
   /** Segments whose strokes are on the page: written and still in the note, or still being read. */
   let visible = new Set<string>();
+  /** The drawings on the page, by file name. */
+  let shown = new Map<string, Drawing>();
+  const drawings = new Drawings(
+    host.drawings,
+    (note.drawings ??= {}),
+    () => schedule(),
+    (e) => say(String(e)),
+  );
+  const drawBoxes = (doc: string) => {
+    shown = drawings.shown(embedLines(doc).map((l) => l.name));
+    return new Map(
+      [...shown.values()].map((d) => {
+        const { x0, x1 } = boundsOf(d.strokes.map((s) => s.pts));
+        return [d.name, { row: drawings.placed(d.name) ? d.row : null, rows: d.rows, x0, x1 }] as const;
+      }),
+    );
+  };
+  const layoutNow = (state: EditorState) => {
+    const doc = state.doc.toString();
+    return layoutPage(doc, boxesFor(state).boxes, currentPen(), drawBoxes(doc));
+  };
 
   function boxesFor(state: EditorState): { boxes: Box[]; live: Set<string> } {
     const ranges = inkRanges(state);
@@ -498,10 +547,16 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   function relayout() {
     const state = host.state();
     if (!state || !el.isConnected) return;
-    const { boxes, live } = boxesFor(state);
-    layout = layoutPage(state.doc.toString(), boxes, currentPen());
-    visible = live;
+    layout = layoutNow(state);
+    visible = boxesFor(state).live;
     let moved = false;
+    for (const it of layout.items) {
+      const d = it.kind === "drawing" ? shown.get(it.name) : undefined;
+      if (d && (it.row !== d.row || !drawings.placed(d.name))) {
+        drawings.move(d, it.row);
+        moved = true;
+      }
+    }
     for (const it of layout.items)
       if (it.kind === "box" && (it.dx || it.dy)) {
         moveSeg(it.id, it.dx, it.dy);
@@ -533,7 +588,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     const w = surface.clientWidth;
     if (!w) return;
     k = w / PAGE_W;
-    const lastStroke = note.strokes.reduce((m, s) => Math.max(m, s.row), 0);
+    const lastStroke = Math.max(0, ...note.strokes.map((s) => s.row), ...[...shown.values()].map((d) => d.row + d.rows - 1));
     const view = window.innerHeight;
     rows = Math.max((layout?.rows ?? 0) + 6, lastStroke + 6, Math.ceil(view / (ROW_H * k)));
     const h = (TOP + rows * ROW_H) * k;
@@ -587,6 +642,10 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       if (TOP + (s.row + 2) * ROW_H < top || TOP + (s.row - 1) * ROW_H > bottom) continue;
       drawStroke(ctx, s.pts, INK, 1);
     }
+    for (const d of shown.values()) {
+      if (TOP + (d.row + d.rows + 1) * ROW_H < top || TOP + (d.row - 1) * ROW_H > bottom) continue;
+      for (const s of d.strokes) drawStroke(ctx, s.pts, INK, 1);
+    }
     if (current) drawStroke(ctx, current, INK, 1);
   }
 
@@ -636,7 +695,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       seg.id,
       window.setTimeout(() => {
         if (running.has(seg.id) || seg.detached || !seg.text || !visible.has(seg.id)) return;
-        const strokes = note.strokes.filter((s) => s.seg === seg.id).map((s) => s.pts);
+        const strokes = note.strokes.filter((s) => s.seg === seg.id && !s.mark).map((s) => s.pts);
         learnLine(`${rel}#${seg.id}`, seg.text, strokes, seg.words ?? null);
       }, 1500),
     );
@@ -648,7 +707,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       return;
     }
     running.add(seg.id);
-    const strokes = note.strokes.filter((s) => s.seg === seg.id);
+    const strokes = note.strokes.filter((s) => s.seg === seg.id && !s.mark);
     const lang = host.language();
     const languages = lang === "English" ? ["en-US", "pt-BR"] : ["pt-BR", "en-US"];
     const done = () => {
@@ -682,6 +741,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
           seg.words = clean ? wordBoxes(got.r, got.ox, got.scale) : null;
           say(clean ? `“${clean}”` : "");
           if (clean) learnSoon(seg);
+          if (clean && using === "pen") offer("Keep as a drawing", () => toDrawing(seg));
         },
         (e) => say(String(e)),
       )
@@ -728,7 +788,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       return;
     }
     if (!text) return;
-    const fresh = layoutPage(state.doc.toString(), boxesFor(state).boxes, currentPen());
+    const fresh = layoutNow(state);
     let x0 = Infinity;
     for (const s of note.strokes) if (s.seg === seg.id) x0 = Math.min(x0, spanX(s.pts)[0]);
     const ins = insertionFor(fresh, seg.row, Number.isFinite(x0) ? x0 : 0);
@@ -789,12 +849,155 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     return near && Math.abs(mid - lastMid) < ROW_H * 0.95 ? last.row : row;
   }
 
-  function addStroke(pts: number[], path: number[]) {
+  // ---------- Drawings ----------
+
+  /** The stroke that last went to a drawing, to keep the head with its arrow. */
+  let lastDrawn = 0;
+
+  /**
+   * The drawing a stroke goes to, or null when it is writing. A drawn stroke joins one it comes
+   * near; writing joins only one it is inside of, or whose rows it is on, so that a line written
+   * under a drawing is still text.
+   */
+  function drawingFor(pts: number[], drawn: boolean): Drawing | "new" | null {
+    const b = boundsOf([pts]);
+    const row = rowOf(pts);
+    const pad = drawn ? ROW_H * 0.9 : Date.now() - lastDrawn < 2000 ? ROW_H * 0.35 : 0;
+    // The row being written stays a row of text, even beside a drawing.
+    const writing = !drawn && last?.row === row && Date.now() - last.at < 4000;
+    for (const d of shown.values())
+      if (near(b, boundsOf(d.strokes.map((s) => s.pts)), pad) || (!writing && row >= d.row && row < d.row + d.rows)) return d;
+    return drawn ? "new" : null;
+  }
+
+  /** A nearly level line over or under what is written on its row: an underline, not a drawing. */
+  function marksText(pts: number[]): Seg | null {
+    const b = boundsOf([pts]);
+    if (b.y1 - b.y0 > ROW_H * 0.35) return null;
+    const row = rowOf(pts);
+    for (const seg of note.segs) {
+      if (!visible.has(seg.id) || (seg.row !== row && seg.row !== row - 1)) continue;
+      const own = note.strokes.filter((s) => s.seg === seg.id && !s.mark).map((s) => s.pts);
+      if (!own.length) continue;
+      const t = boundsOf(own);
+      if (Math.min(b.x1, t.x1) - Math.max(b.x0, t.x0) > (b.x1 - b.x0) * 0.6 && b.y0 < t.y1 + ROW_H * 0.35 && b.y1 > t.y0) return seg;
+    }
+    return null;
+  }
+
+  /** Puts strokes in a drawing, a new one when there is none yet, embedded in the note where they are. */
+  function draw(into: Drawing | "new", strokes: DrawnStroke[]) {
+    const state = host.state();
+    if (!state || !strokes.length) return;
+    let d: Drawing;
+    if (into === "new") {
+      const doc = state.doc.toString();
+      const fresh = layoutNow(state);
+      d = drawings.create(strokes);
+      const ins = drawingInsertion(fresh, doc, d.row, boundsOf(strokes.map((s) => s.pts)).x0);
+      host.apply({ changes: { from: ins.at, insert: `${ins.before}![[${d.name}]]${ins.after}` } });
+      shown.set(d.name, d);
+    } else {
+      d = into;
+      drawings.add(d, strokes);
+    }
+    lastDrawn = Date.now();
+    // Words it now closes around, written before their box was drawn, are part of it.
+    const lines = d.strokes.map((s) => s.pts);
+    for (const seg of note.segs) {
+      if (!visible.has(seg.id) || seg.row < d.row || seg.row >= d.row + d.rows) continue;
+      const own = note.strokes.filter((s) => s.seg === seg.id).map((s) => s.pts);
+      const inside = own.filter((pts) => {
+        const b = boundsOf([pts]);
+        return surrounded((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, lines);
+      });
+      if (own.length && inside.length >= own.length * 0.8) drawings.add(d, takeText(seg));
+    }
+    persist();
+    if (d.row + d.rows + 4 >= rows) fit();
+    redraw();
+    schedule();
+  }
+
+  /** Takes a stretch off the page and out of the note, and returns its strokes. */
+  function takeText(seg: Seg): DrawnStroke[] {
+    const own = note.strokes.filter((s) => s.seg === seg.id);
+    note.strokes = note.strokes.filter((s) => s.seg !== seg.id);
+    clearTimeout(timers.get(seg.id));
+    clearTimeout(learnTimers.get(seg.id));
+    if (seg.text) place(seg, "");
+    seg.detached = true;
+    visible.delete(seg.id);
+    if (last?.seg === seg.id) last = null;
+    return own.map((s) => ({ id: s.id, at: s.at ?? 0, pts: s.pts, ...(s.pen ? { pen: s.pen } : {}) }));
+  }
+
+  function toDrawing(seg: Seg) {
+    if (!visible.has(seg.id)) return;
+    const strokes = takeText(seg);
+    say("");
+    draw("new", strokes);
+    offer("Read as text", () => toText(strokes.map((s) => s.id)));
+  }
+
+  /** Reads strokes of a drawing as text. Lines that no letter has stay on the row, unread. */
+  function toText(ids: string[]) {
+    const set = new Set(ids);
+    for (const d of [...shown.values()]) {
+      const strokes = drawings.take(d, set);
+      if (!d.strokes.length) dropDrawing(d);
+      last = null;
+      for (const s of strokes) write(s, looksDrawn(s.pen ?? s.pts));
+    }
+    persist();
+    redraw();
+    schedule();
+  }
+
+  function dropDrawing(d: Drawing) {
+    shown.delete(d.name);
+    const state = host.state();
+    const doc = state?.doc.toString() ?? "";
+    const line = embedLines(doc).find((l) => l.name === d.name);
+    if (line) {
+      const before = doc.slice(0, line.from);
+      const from = line.from - (before.endsWith("\n\n") ? 2 : before.endsWith("\n") ? 1 : 0);
+      host.apply({ changes: { from, to: line.to, insert: "" } });
+    }
+    drawings.drop(d);
+  }
+
+  /** A finished stroke: to a drawing or to the text of its row. */
+  function addStroke(pts: number[], path: number[], shape = false) {
+    const stroke: DrawnStroke = { id: newId(), at: startedAt, pts, pen: path };
+    const drawn = shape || using === "draw" || looksDrawn(path.length ? path : pts);
+    const marked = drawn && !shape && using === "pen" ? marksText(pts) : null;
+    if (marked) {
+      note.strokes.push({ ...stroke, seg: marked.id, row: marked.row, mark: true });
+      persist();
+      redraw();
+      return;
+    }
+    const into = drawingFor(pts, drawn);
+    if (!into) {
+      write(stroke, false);
+      return;
+    }
+    const strokes = [stroke];
+    draw(into, strokes);
+    if (using === "pen") {
+      say("Kept as a drawing");
+      offer("Read as text", () => toText(strokes.map((s) => s.id)));
+    }
+  }
+
+  function write(stroke: DrawnStroke, mark: boolean) {
+    const { pts } = stroke;
     const row = rowFor(pts);
     const seg = segFor(row);
     const [x0, x1] = spanX(pts);
     last = { seg: seg.id, row, at: Date.now(), x0, x1 };
-    note.strokes.push({ id: newId(), seg: seg.id, row, at: startedAt, pts, pen: path });
+    note.strokes.push({ ...stroke, seg: seg.id, row, ...(mark ? { mark } : {}) });
     visible.add(seg.id);
     persist();
     if (row + 4 >= rows) fit();
@@ -804,6 +1007,11 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
 
   function removeStrokes(ids: Set<string>) {
     if (!ids.size) return;
+    // What the switch would act on may be what was just removed.
+    flipBtn.hidden = true;
+    for (const d of [...shown.values()]) {
+      if (drawings.take(d, ids).length && !d.strokes.length) dropDrawing(d);
+    }
     const touched = new Set(note.strokes.filter((s) => ids.has(s.id)).map((s) => s.seg));
     note.strokes = note.strokes.filter((s) => !ids.has(s.id));
     redraw();
@@ -815,8 +1023,10 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   }
 
   undoBtn.onclick = () => {
-    const lastStroke = [...note.strokes].reverse().find((s) => visible.has(s.seg));
-    if (lastStroke) removeStrokes(new Set([lastStroke.id]));
+    const drawn = [...shown.values()].flatMap((d) => d.strokes).filter((s) => s.at);
+    const all = [...note.strokes.filter((s) => visible.has(s.seg)), ...drawn];
+    const latest = all.reduce<{ id: string; at?: number } | null>((m, s) => (m && (m.at ?? 0) > (s.at ?? 0) ? m : s), null);
+    if (latest) removeStrokes(new Set([latest.id]));
   };
 
   // ---------- Pointer ----------
@@ -833,8 +1043,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   const eraseAt = (x: number, y: number) => {
     const r = 10;
     const hit = new Set<string>();
-    for (const s of note.strokes) {
-      if (!visible.has(s.seg)) continue;
+    for (const s of [...note.strokes.filter((t) => visible.has(t.seg)), ...[...shown.values()].flatMap((d) => d.strokes)]) {
       for (let i = 0; i < s.pts.length; i += STRIDE)
         if (Math.hypot((s.pts[i] ?? 0) - x, (s.pts[i + 1] ?? 0) - y) < r) {
           hit.add(s.id);
@@ -843,6 +1052,28 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     }
     removeStrokes(hit);
   };
+
+  /**
+   * Holding the pen still at the end of a shape straightens it. A hand never holds a pen perfectly
+   * still, so it counts as still while it stays within a few units of where it stopped.
+   */
+  const HOLD_MS = 450;
+  let held = { x: 0, y: 0, timer: 0 };
+  let straight = false;
+  const holdAt = (x: number, y: number) => {
+    if (straight || Math.hypot(x - held.x, y - held.y) < 3) return;
+    clearTimeout(held.timer);
+    held = { x, y, timer: window.setTimeout(straighten, HOLD_MS) };
+  };
+  function straighten() {
+    if (!current || (using === "pen" && !looksDrawn(path.pts))) return;
+    const shape = shapeOf(path.pts);
+    if (!shape) return;
+    const presses = current.filter((_, i) => i % STRIDE === 2).sort((a, b) => a - b);
+    current = strokeOf(shape, presses[presses.length >> 1] ?? 0.5, current[current.length - 1] ?? 0);
+    straight = true;
+    redraw();
+  }
 
   /** The pointer that is writing or erasing now. */
   let writer: number | null = null;
@@ -856,7 +1087,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     const [x, y] = toPage(e);
-    erasingNow = erasing || e.button === 5 || (e.buttons & 32) !== 0;
+    erasingNow = using === "erase" || e.button === 5 || (e.buttons & 32) !== 0;
     if (erasingNow) {
       eraseAt(x ?? 0, y ?? 0);
       return;
@@ -871,6 +1102,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     current = [x ?? 0, y ?? 0, pressure(e, x ?? 0, y ?? 0), 0];
     path = new PenPath();
     path.add(x ?? 0, y ?? 0, current[2] ?? 0.5, 0);
+    straight = false;
+    held = { x: -1e9, y: 0, timer: 0 };
     toPageSpace();
     drawStroke(ctx, current, INK, 1);
   });
@@ -881,7 +1114,9 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       eraseAt(x ?? 0, y ?? 0);
       return;
     }
-    if (!current) return;
+    if (!current || straight) return;
+    const [hx, hy] = toPage(e);
+    holdAt(hx ?? 0, hy ?? 0);
     const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
     for (const ev of events.length ? events : [e]) {
       const [rx, ry] = toPage(ev);
@@ -905,9 +1140,14 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     if (e.pointerId !== writer) return;
     writer = null;
     erasingNow = false;
+    clearTimeout(held.timer);
     if (!current) return;
     const pts = current;
     current = null;
+    if (straight) {
+      addStroke(pts, pts, true);
+      return;
+    }
     const t = pts[pts.length - 1] ?? 0;
     const p = pts[pts.length - 2] ?? 0.5;
     for (const [x, y] of stab.flush()) pts.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, p, t);
@@ -924,7 +1164,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
       e.preventDefault();
       undoBtn.click();
-    } else if (e.key === "e" && !e.metaKey && !e.ctrlKey) setTool(!erasing);
+    } else if (e.key === "e" && !e.metaKey && !e.ctrlKey) setTool(using === "erase" ? "pen" : "erase");
+    else if (e.key === "d" && !e.metaKey && !e.ctrlKey) setTool(using === "draw" ? "pen" : "draw");
   };
   window.addEventListener("keydown", onKey);
   let scrollFrame = 0;
@@ -953,6 +1194,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     el,
     destroy() {
       ro.disconnect();
+      clearTimeout(held.timer);
+      drawings.flush();
       pages.delete(schedule);
       offHand();
       cancelAnimationFrame(scheduled);
