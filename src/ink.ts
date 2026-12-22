@@ -26,6 +26,7 @@ import {
   loadFonts,
 } from "./inkWrite";
 import { showMenu } from "./ui";
+import { noteNames, teachWords } from "./ownWords";
 import { openTeach } from "./inkTeach";
 import { type Bounds, boundsOf, isHead, looksDrawn, near, rowsOf, runsOf, shapeOf, strokeOf, surrounded } from "./inkDraw";
 import { type Drawing, type DrawingFiles, Drawings, type DrawnStroke } from "./inkDrawings";
@@ -305,8 +306,6 @@ export type InkHost = {
   state: () => EditorState | null;
   /** Applies a change to the note, in the editor when it is on screen. */
   apply: (spec: TransactionSpec) => void;
-  /** Words the recognizer should prefer: names of notes and concepts. */
-  words: () => string[];
   /** The language the note is written in ("Portuguese", "English"), when known. */
   language: () => string | undefined;
   /** The note's drawings, files beside it. */
@@ -777,10 +776,12 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     say(warmDone ? "Reading..." : LOADING);
     const readRow = (some: Stroke[]): Promise<{ r: Reading; ox: number; scale: number } | null> => {
       if (ENGINE === "own")
-        return invoke<Reading>("ink_read", { strokes: some.map((s) => s.pen ?? s.pts), baseline: baselineOf(seg.row), rowH: ROW_H, words: host.words() }).then((r) => ({ r, ox: 0, scale: 1 }));
+        return teachWords()
+          .then(() => invoke<Reading>("ink_read", { strokes: some.map((s) => s.pen ?? s.pts), baseline: baselineOf(seg.row), rowH: ROW_H }))
+          .then((r) => ({ r, ox: 0, scale: 1 }));
       const image = renderForReading(some);
       if (!image) return Promise.resolve(null);
-      return invoke<Reading>("ink_recognize", { pngBase64: image.png, languages, words: host.words() }).then((r) => ({ r, ox: image.ox, scale: READ_SCALE }));
+      return invoke<Reading>("ink_recognize", { pngBase64: image.png, languages, words: noteNames() }).then((r) => ({ r, ox: image.ox, scale: READ_SCALE }));
     };
     void warmUp()
       .then(() => readRow(strokes))

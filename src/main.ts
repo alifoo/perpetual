@@ -413,12 +413,6 @@ function inkPage(tab: Tab, signal: AbortSignal): HTMLElement {
       tab.state = tab.state.update(spec).state;
       scheduleSave(tab);
     },
-    words: () =>
-      vault.files
-        .filter((f) => f.ext === "md")
-        .sort((a, b) => b.mtime - a.mtime)
-        .slice(0, 300)
-        .map((f) => f.basename),
     language: () => noteLanguage(rel),
     drawings: drawingFiles(rel),
   });

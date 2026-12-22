@@ -13,6 +13,15 @@ done
 # Symbols people drew for Detexify (HWRT), ODbL.
 curl -fL -o data/hwrt/2015-01-28-data.tar "https://zenodo.org/records/50022/files/2015-01-28-data.tar?download=1"
 
+# Whole hands and figures from the UCI repository, CC BY 4.0.
+mkdir -p data/uji data/pendigits
+curl -fL -o data/uji/uji.zip "https://archive.ics.uci.edu/static/public/177/uji+pen+characters+version+2.zip"
+curl -fL -o data/pendigits/pendigits.zip "https://archive.ics.uci.edu/static/public/81/pen+based+recognition+of+handwritten+digits.zip"
+unzip -oq data/uji/uji.zip -d data/uji
+unzip -oq data/pendigits/pendigits.zip -d data/pendigits
+gzip -dc data/pendigits/pendigits-orig.tra.Z > data/pendigits/tra.txt
+gzip -dc data/pendigits/pendigits-orig.tes.Z > data/pendigits/tes.txt
+
 # Public-domain books: three in Portuguese, six in English.
 for id in 55752 54829 55682 1342 11 1661 84 2701 98; do
   curl -fL -o data/text/$id.txt "https://www.gutenberg.org/cache/epub/$id/pg$id.txt"

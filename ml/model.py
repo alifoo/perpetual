@@ -13,17 +13,17 @@ N_OUT = len(CHARSET) + 1
 
 
 class HTR(nn.Module):
-    def __init__(self, width: int = 192, layers: int = 3) -> None:
+    def __init__(self, width: int = 320, layers: int = 4) -> None:
         super().__init__()
         self.conv = nn.Sequential(
             nn.Conv1d(N_FEAT, 96, 5, padding=2),
             nn.GELU(),
-            nn.Conv1d(96, 128, 5, stride=2, padding=2),
+            nn.Conv1d(96, 160, 5, stride=2, padding=2),
             nn.GELU(),
-            nn.Conv1d(128, 160, 5, stride=2, padding=2),
+            nn.Conv1d(160, 256, 5, stride=2, padding=2),
             nn.GELU(),
         )
-        self.lstm = nn.LSTM(160, width, num_layers=layers, bidirectional=True, batch_first=True, dropout=0.15)
+        self.lstm = nn.LSTM(256, width, num_layers=layers, bidirectional=True, batch_first=True, dropout=0.2)
         self.head = nn.Linear(2 * width, N_OUT)
 
     @staticmethod

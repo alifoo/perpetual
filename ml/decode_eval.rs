@@ -1,7 +1,7 @@
 //! Letters misread with and without the word search, on the lines of `decode_eval.py`.
 //!
 //!   rustc -O --edition 2021 ml/decode_eval.rs -o ml/data/eval/run
-//!   ml/data/eval/run ml/data/eval src-tauri/resources/words-pt.txt src-tauri/resources/words-en.txt [--grid] [--signs] [--only=notes]
+//!   ml/data/eval/run ml/data/eval src-tauri/resources/words-pt.txt src-tauri/resources/words-en.txt [--grid] [--signs] [--only=notes] [--wrong] [--half=0] [--skip=ml/broken.txt]
 
 #[allow(dead_code)]
 #[path = "../src-tauri/src/decode.rs"]
@@ -111,6 +111,28 @@ fn main() {
             Line { kind, text: p.next().unwrap().to_string(), lp }
         })
         .collect();
+    // --skip=broken.txt leaves out lines whose drawing is not what its label says: the kind, which
+    // one of that kind (from 0) and the text, a line each.
+    let mut lines = lines;
+    if let Some(f) = args.iter().find_map(|a| a.strip_prefix("--skip=")) {
+        let skip: std::collections::HashSet<String> = std::fs::read_to_string(f).unwrap().lines().map(str::to_string).collect();
+        let mut nth: BTreeMap<String, usize> = BTreeMap::new();
+        let before = lines.len();
+        lines.retain(|l| {
+            let n = nth.entry(l.kind.clone()).or_default();
+            *n += 1;
+            !skip.contains(&format!("{}\t{}\t{}", l.kind, *n - 1, l.text))
+        });
+        assert_eq!(before - lines.len(), skip.len(), "{f} is not about these lines");
+    }
+    // --half=0 or --half=1: weights picked on one half of the lines are checked on the other.
+    if let Some(half) = args.iter().find_map(|a| a.strip_prefix("--half=")).map(|h| h.parse::<usize>().unwrap()) {
+        let mut i = 0;
+        lines.retain(|_| {
+            i += 1;
+            ((i - 1) / 8) % 2 == half
+        });
+    }
     let t0 = std::time::Instant::now();
     let lists: Vec<List> = files
         .iter()
@@ -118,13 +140,30 @@ fn main() {
         .collect();
     let language = Language::new(&lists);
     println!("{} lines; words {:?}, pairs {:?}, loaded in {:?}", lines.len(), lists.iter().map(|l| l.words.len()).collect::<Vec<_>>(), lists.iter().map(|l| l.pairs.len()).collect::<Vec<_>>(), t0.elapsed());
-    let own = Words::new([]);
+    // --own=file: the person's words, one a line, as the app takes them from the notes.
+    let mine = args.iter().find_map(|a| a.strip_prefix("--own=")).map(|f| std::fs::read_to_string(f).unwrap()).unwrap_or_default();
+    let own = Words::new(mine.lines().map(|w| (w, 1.0)));
     let (plain, before) = score(&lines, |l| greedy(&l.lp, &chars));
     show("letter by letter", &plain);
     println!("{}", signs(&lines, &before));
     // Tuned on the even lines, reported on the odd ones.
     let run = |set: &[Line], t: Tuning| score(set, |l| decode(&l.lp, &chars, &language, &own, &t).iter().map(|x| x.0).collect());
     let mut best = Tuning::default();
+    // --with=unknown=0.01,names=4 tries other weights.
+    for (k, v) in args.iter().filter_map(|a| a.strip_prefix("--with=")).flat_map(|a| a.split(',')).filter_map(|p| p.split_once('=')) {
+        let v: f64 = v.parse().unwrap();
+        match k {
+            "language" => best.language = v,
+            "length" => best.length = v,
+            "unknown" => best.unknown = v,
+            "names" => best.names = v,
+            "own" => best.own = v,
+            "context" => best.context = v,
+            "sign" => best.sign = v,
+            "beam" => best.beam = v as usize,
+            _ => panic!("no weight called {k}"),
+        }
+    }
     if args.iter().any(|a| a == "--signs") {
         for sign in [1.0, 0.1, 0.03, 0.01, 0.003, 0.001] {
             let (s, texts) = run(&lines, Tuning { sign, ..best });
@@ -167,6 +206,12 @@ fn main() {
     let (s, after) = run(&lines, best);
     show("with the word search", &s);
     println!("{}", signs(&lines, &after));
+    if std::env::args().any(|a| a == "--wrong") {
+        for ((l, b), a) in lines.iter().zip(&before).zip(&after).filter(|((l, _), a)| **a != l.text && (only.is_empty() || l.kind == only)) {
+            println!("{} {:?}: {b:?} -> {a:?}", edit(a, &l.text), l.text);
+        }
+        return;
+    }
     for ((l, b), a) in lines.iter().zip(&before).zip(&after).filter(|((l, b), a)| b != a && (only.is_empty() || l.kind == only)).take(24) {
         let (eb, ea) = (edit(b, &l.text), edit(a, &l.text));
         println!("{} {:?}: {b:?} -> {a:?}", if ea < eb { "better" } else if ea > eb { "WORSE " } else { "same  " }, l.text);

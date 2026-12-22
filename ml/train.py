@@ -2,10 +2,11 @@
 
   .venv/bin/python train.py --steps 60000 --out runs/v1
 
-Lines are written with fonts, with letters people wrote, and some are people's own words
-(hands.py). Validation has three sets: sentences left out of the training text in the training
+Lines are written with fonts and with letters and pieces of words people wrote; a few are
+people's own words (hands.py). Validation has four sets: sentences left out of the training text in the training
 fonts and in the styles the model never sees (HELD_OUT), and words people wrote that no training
-line has (hands.HELD_WORDS), the one that counts most.
+line has (hands.HELD_WORDS), and new sentences in the letters of people the training never sees,
+the one that counts most. The weights measured and kept are a running average of the last steps'.
 """
 
 from __future__ import annotations
@@ -23,9 +24,9 @@ from torch.utils.data import DataLoader, IterableDataset
 
 from features import features
 from glyphs import fonts
-from model import HTR, N_OUT, export
+from model import HTR, export
 from hands import DATA, HELD_WORDS
-from synth import CHARSET, SYMBOLS, Corpus, by_people, encode, people_line, render
+from synth import CHARSET, OF_FORMULAS, SYMBOLS, Corpus, by_people, encode, people_line, render, skip
 
 # Handwriting styles the model never trains on, to measure how it reads a new hand.
 HELD_OUT = (
@@ -48,14 +49,18 @@ class Lines(IterableDataset):
             pool: list[tuple[np.ndarray, list[int]]] = []
             while len(pool) < self.batch * 8:
                 kind = rng.random()
-                if kind < 0.18:
+                if kind < 0.04:
                     text, strokes = people_line(rng)
-                elif kind < 0.36:
+                elif kind < 0.15:
+                    text, strokes = by_people(None, rng, HELD_OUT)
+                elif kind < 0.32:
                     text = corpus.symbols()
-                    strokes = by_people(text, rng, HELD_OUT) if kind < 0.29 else render(text, rng, exclude=HELD_OUT)
+                    strokes = by_people(text, rng, HELD_OUT) if kind < 0.27 else render(text, rng, exclude=HELD_OUT)
                 else:
                     text = corpus.sample()
-                    strokes = by_people(text, rng, HELD_OUT) if kind < 0.71 else render(text, rng, exclude=HELD_OUT)
+                    strokes = by_people(text, rng, HELD_OUT) if kind < 0.76 else render(text, rng, exclude=HELD_OUT)
+                if rng.random() < 0.15:
+                    strokes = skip(strokes, rng)
                 f = features(strokes)
                 y = encode(text)
                 if len(y) == 0 or len(f) < 4 or int(HTR.out_len(torch.tensor(len(f)))) < 2 * len(y) + 1:
@@ -108,6 +113,15 @@ def people_set(n: int) -> list[tuple[np.ndarray, str]]:
     return held[: n]
 
 
+def hand_set(n: int) -> list[tuple[np.ndarray, str]]:
+    """New sentences and terms, written with the letters of people the training never sees."""
+    rng, corpus, out = np.random.default_rng(9004), Corpus(9004, held=True), []
+    while len(out) < n:
+        text = corpus.sample()
+        out.append((features(by_people(text, rng, HELD_OUT, split="valid")), text))
+    return out
+
+
 def symbol_set(per: int) -> list[tuple[np.ndarray, str]]:
     """Each symbol between two words, drawn by people whose drawings no training sees."""
     rng, corpus = np.random.default_rng(9003), Corpus(9003, held=True)
@@ -116,42 +130,20 @@ def symbol_set(per: int) -> list[tuple[np.ndarray, str]]:
         for _ in range(per):
             a, b = (corpus._span(corpus.r.choice(corpus.sentences["pt"]).split(), 1, 1) for _ in range(2))
             text = f"{a} {c} {b}"
+            while c in OF_FORMULAS and c not in (text := corpus._formula()[:32]):
+                pass
             out.append((features(by_people(text, rng, HELD_OUT, split="test")), text))
     return out
 
 
-@torch.no_grad()
-def symbols_read(model: HTR, data, plain, device) -> tuple[float, int, dict[str, float]]:
-    """How many of the symbols are read, how many are seen in plain text, and the worst ones."""
-    model.eval()
-    read = lambda f: greedy(model(torch.from_numpy(f)[None].to(device))[0].cpu())
+def symbols_read(texts: list[str], read: list[str], plain: list[str]) -> tuple[float, int, dict[str, float]]:
+    """How many of the symbols are read, how many are seen in text that has none, and the worst ones."""
     hits: dict[str, list[bool]] = {}
-    for f, text in data:
-        c = next(x for x in text if x in SYMBOLS)
-        hits.setdefault(c, []).append(c in read(f))
-    false = sum(sum(x in SYMBOLS for x in read(f)) for f, _ in plain)
-    model.train()
+    for text, got in zip(texts, read):
+        for c in set(text) & set(SYMBOLS):
+            hits.setdefault(c, []).append(c in got)
     each = {c: sum(h) / len(h) for c, h in hits.items()}
-    return sum(each.values()) / len(each), false, dict(sorted(each.items(), key=lambda x: x[1])[:10])
-
-
-def grow(ck: dict, model: HTR) -> dict:
-    """A checkpoint with fewer characters, given room for the new ones at the end."""
-    weights, own = ck["model"], model.state_dict()
-    old = weights["head.bias"].shape[0]
-    if old == N_OUT:
-        return ck
-    order = list(dict(model.named_parameters()))
-    for name in ("head.weight", "head.bias"):
-        full = own[name].cpu().clone()
-        full[:old] = weights[name]
-        # Unlikely until learned, so what it already reads is not disturbed.
-        full[old:] = full[old:] * 0.1 if name == "head.weight" else -6.0
-        weights[name] = full
-        state = ck["opt"]["state"][order.index(name)]
-        for k in ("exp_avg", "exp_avg_sq"):
-            state[k] = torch.cat([state[k], torch.zeros(N_OUT - old, *state[k].shape[1:])])
-    return ck
+    return sum(each.values()) / len(each), sum(x in SYMBOLS for t in plain for x in t), dict(sorted(each.items(), key=lambda x: x[1])[:10])
 
 
 def greedy(lp: torch.Tensor) -> str:
@@ -174,19 +166,23 @@ def edit(a: str, b: str) -> int:
 
 
 @torch.no_grad()
-def evaluate(model: HTR, data, device) -> tuple[float, list[tuple[str, str]]]:
+def read_all(model: HTR, fs: list[np.ndarray], device) -> list[str]:
+    """The reading of each line, letter by letter, lines of near equal length together."""
     model.eval()
-    errs = chars = 0
-    shown = []
-    for f, text in data:
-        lp = model(torch.from_numpy(f)[None].to(device))[0].cpu()
-        hyp = greedy(lp)
-        errs += edit(hyp, text)
-        chars += len(text)
-        if len(shown) < 6:
-            shown.append((text, hyp))
+    out = [""] * len(fs)
+    order = sorted(range(len(fs)), key=lambda i: len(fs[i]))
+    for k in range(0, len(order), 24):
+        ids = order[k : k + 24]
+        x, n, _, _ = collate([fs[i] for i in ids], [[1]] * len(ids))
+        lp = model(x.to(device)).cpu()
+        for i, row, m in zip(ids, lp, HTR.out_len(n)):
+            out[i] = greedy(row[:m])
     model.train()
-    return errs / max(1, chars), shown
+    return out
+
+
+def cer(texts: list[str], read: list[str]) -> float:
+    return round(sum(map(edit, read, texts)) / max(1, sum(map(len, texts))), 4)
 
 
 def main() -> None:
@@ -207,13 +203,15 @@ def main() -> None:
     model = HTR().to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     start = 0
+    kept = HTR().to(device)  # the running average of the weights
     if args.resume:
-        ck = grow(torch.load(args.resume, map_location="cpu"), model)
+        ck = torch.load(args.resume, map_location="cpu")
         model.load_state_dict(ck["model"])
         opt.load_state_dict(ck["opt"])
         start = ck["step"]
     if args.init:
-        model.load_state_dict(torch.load(args.init, map_location="cpu")["model"])
+        model.load_state_dict(torch.load(args.init, map_location="cpu")["kept"])
+    kept.load_state_dict(ck["kept"] if args.resume else model.state_dict())
 
     def lr_at(s: int) -> float:
         warm = 1000
@@ -225,11 +223,10 @@ def main() -> None:
     ctc = torch.nn.CTCLoss(blank=0, zero_infinity=True)
     loader = DataLoader(Lines(args.batch, seed=1 + start), batch_size=None, num_workers=args.workers,
                         persistent_workers=True, prefetch_factor=4)
-    val_seen = val_set(9001, 300, held_out=False)
-    val_new = val_set(9002, 300, held_out=True)
-    val_people = people_set(800)
-    val_symbols = symbol_set(6)
-    print(json.dumps({"people_before": round(evaluate(model, val_people, device)[0], 4), "words": len(val_people)}), flush=True)
+    sets = {
+        "cer_seen": val_set(9001, 200, held_out=False), "cer_new_font": val_set(9002, 300, held_out=True),
+        "cer_people": people_set(600), "cer_hand": hand_set(500), "symbols": symbol_set(6),
+    }
     log = open(out / "log.jsonl", "a")
     best = 1e9
     t0 = time.time()
@@ -246,6 +243,8 @@ def main() -> None:
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
+        with torch.no_grad():
+            torch._foreach_lerp_(list(kept.parameters()), list(model.parameters()), 1 - min(0.9995, (1 + step) / (20 + step)))
         run_loss += loss.item()
         step += 1
         if step % 200 == 0:
@@ -257,24 +256,24 @@ def main() -> None:
             if device.type == "mps":
                 torch.mps.empty_cache()
         if step % args.eval_every == 0 or step == args.steps:
-            cer_seen, ex = evaluate(model, val_seen, device)
-            cer_new, ex2 = evaluate(model, val_new, device)
-            cer_people, ex3 = evaluate(model, val_people, device)
-            signs, false, worst = symbols_read(model, val_symbols, val_new + val_people[:400], device)
-            rec = {"step": step, "cer_seen": round(cer_seen, 4), "cer_new_font": round(cer_new, 4),
-                   "cer_people": round(cer_people, 4),
-                   "symbols": round(signs, 3), "false_symbols": false, "worst": worst, "examples": ex[:2] + ex2[:2] + ex3[:4]}
+            texts = {k: [t for _, t in v] for k, v in sets.items()}
+            read = {k: read_all(kept, [f for f, _ in v], device) for k, v in sets.items()}
+            rec = {"step": step, **{k: cer(texts[k], read[k]) for k in sets if k != "symbols"}}
+            none = [r for t, r in zip(texts["cer_hand"] + texts["cer_people"], read["cer_hand"] + read["cer_people"]) if not set(t) & set(SYMBOLS)]
+            signs, false, worst = symbols_read(texts["symbols"], read["symbols"], none)
+            shown = [p for k in ("cer_hand", "cer_people") for p in list(zip(texts[k], read[k]))[:4]]
+            rec |= {"symbols": round(signs, 3), "false_symbols": false, "worst": worst, "examples": shown}
             print(json.dumps(rec, ensure_ascii=False), flush=True)
             log.write(json.dumps(rec, ensure_ascii=False) + "\n")
             log.flush()
-            ck = {"model": model.state_dict(), "opt": opt.state_dict(), "step": step}
+            ck = {"model": model.state_dict(), "kept": kept.state_dict(), "opt": opt.state_dict(), "step": step}
             torch.save(ck, out / "last.pt")
-            score = cer_people + cer_new + 0.2 * (1 - signs)
+            score = 2 * rec["cer_hand"] + 0.5 * rec["cer_people"] + rec["cer_new_font"] + 0.2 * (1 - signs)
             if score < best:
                 best = score
                 torch.save(ck, out / "best.pt")
                 m = HTR()
-                m.load_state_dict({k: v.cpu() for k, v in model.state_dict().items()})
+                m.load_state_dict({k: v.cpu() for k, v in kept.state_dict().items()})
                 export(m, str(out / "htr.onnx"))
 
 

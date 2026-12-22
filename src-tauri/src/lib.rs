@@ -387,6 +387,7 @@ pub fn run() {
             ink::ink_recognize,
             htr::ink_read,
             htr::ink_read_warm,
+            htr::ink_words,
             ink_load,
             ink_save,
             ink_sample_add,

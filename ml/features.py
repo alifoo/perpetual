@@ -11,22 +11,26 @@ from __future__ import annotations
 import numpy as np
 
 STEP = 0.03
-VERSION = 1
+# A dot of the pen gets as many points as this: the network halves the line twice, and "..." or ∴
+# would be over before it could write them down.
+LEAST = 8
 
 
 def resample(stroke: np.ndarray, step: float = STEP) -> np.ndarray:
-    """Points every `step` along the path, first and last kept."""
+    """Points every `step` along the path, first and last kept, and never fewer than LEAST."""
     if len(stroke) < 2:
-        return stroke[:1].astype(np.float32)
+        return np.repeat(stroke[:1], LEAST, axis=0).astype(np.float32)
     seg = np.linalg.norm(np.diff(stroke, axis=0), axis=1)
     total = float(seg.sum())
-    if total < step:
-        return np.stack([stroke[0], stroke[-1]]).astype(np.float32) if total > 1e-6 else stroke[:1].astype(np.float32)
+    if total <= 1e-6:
+        return np.repeat(stroke[:1], LEAST, axis=0).astype(np.float32)
     cum = np.concatenate([[0.0], np.cumsum(seg)])
     n = int(total // step)
     at = np.arange(n + 1, dtype=np.float64) * step
     if total - at[-1] > step * 0.25:
         at = np.append(at, total)
+    if len(at) < LEAST:
+        at = np.linspace(0.0, total, LEAST)
     x = np.interp(at, cum, stroke[:, 0])
     y = np.interp(at, cum, stroke[:, 1])
     return np.column_stack([x, y]).astype(np.float32)

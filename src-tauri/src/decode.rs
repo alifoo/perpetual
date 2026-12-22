@@ -90,6 +90,11 @@ impl Words {
         None
     }
 
+    fn has(&self, word: &str) -> bool {
+        let end = word.chars().try_fold(0, |at, c| self.next(at, symbol(c)?));
+        end.is_some_and(|n| self.nodes[n as usize].ends > 0.0)
+    }
+
     fn is_empty(&self) -> bool {
         self.nodes[0].through <= 0.0
     }
@@ -156,6 +161,8 @@ pub struct Tuning {
     pub unknown: f64,
     /// How much likelier than others a word with a capital inside a sentence is on no list.
     pub names: f64,
+    /// Chance that a word is one of the person's own.
+    pub own: f64,
     /// How much the word before decides, from 0 (nothing) to 1.
     pub context: f64,
     /// How rare a sign (→, ✓, π) is next to letters and commas.
@@ -165,7 +172,7 @@ pub struct Tuning {
 
 impl Default for Tuning {
     fn default() -> Self {
-        Tuning { language: 0.5, length: 0.3, unknown: 0.05, names: 8.0, context: 0.85, sign: 0.003, beam: 32 }
+        Tuning { language: 0.45, length: 0.5, unknown: 0.002, names: 8.0, own: 0.15, context: 0.85, sign: 0.01, beam: 32 }
     }
 }
 
@@ -208,6 +215,10 @@ pub struct Language {
 }
 
 impl Language {
+    pub fn knows(&self, word: &str) -> bool {
+        self.lists.iter().any(|(words, _)| words.has(word))
+    }
+
     pub fn new(lists: &[List]) -> Self {
         Language {
             lists: lists
@@ -274,7 +285,7 @@ impl<'a> Model<'a> {
         let mut lists: Vec<&Words> = language.lists.iter().take(SOURCES - 2).map(|l| &l.0).collect();
         let pairs = language.lists.iter().take(SOURCES - 2).map(|l| &l.1).collect();
         let mut base = [0.0; SOURCES];
-        let own_share = if own.is_empty() { 0.0 } else { 0.05 };
+        let own_share = if own.is_empty() { 0.0 } else { t.own };
         for b in base.iter_mut().take(lists.len()) {
             *b = (1.0 - unknown - own_share) / lists.len() as f64;
         }

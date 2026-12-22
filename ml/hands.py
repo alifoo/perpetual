@@ -5,8 +5,13 @@ of their use is as letters: a trained model says where each letter of a word is,
 path is cut there. Letters and digits also come from HWRT, the symbols people drew for Detexify
 (ODbL, https://zenodo.org/records/50022).
 
-  .venv/bin/python hands.py runs/v3/htr.onnx     # -> data/hands.pkl
+  .venv/bin/python hands.py runs/v3/htr.onnx     # -> data/hands.pkl, data/hands-{valid,test}.pkl
   .venv/bin/python hands.py symbols              # -> data/symbols.pkl (arrows, checks, Greek...)
+  .venv/bin/python hands.py pieces runs/v6/htr.onnx   # -> data/pieces.pkl
+
+The pieces are the training words again, with the places where each can be cut, so that synth.py
+can write "dv" and "ilv" as someone did, joined as they joined them, in words nobody drew: with
+whole words only, a model learns the hundred words there are instead of the letters in them.
 """
 
 from __future__ import annotations
@@ -24,8 +29,9 @@ from pathlib import Path
 import numpy as np
 
 DATA = Path(__file__).parent / "data"
-OUT = DATA / "hands.pkl"
+OUT = {"train": DATA / "hands.pkl", "valid": DATA / "hands-valid.pkl", "test": DATA / "hands-test.pkl"}
 SYMBOLS_OUT = DATA / "symbols.pkl"
+PIECES_OUT = DATA / "pieces.pkl"
 XH = 0.21  # didi.X_HEIGHT
 
 # Words no training ever sees written by a person, to measure reading of new words.
@@ -74,8 +80,8 @@ def _align(lp: np.ndarray, ids: list[int]) -> tuple[float, list[tuple[int, int]]
     return score, [spans[n] for n in range(len(ids))] if len(spans) == len(ids) else []
 
 
-def _letters(label: str, strokes: list[np.ndarray], spans: list[tuple[int, int]]) -> list[tuple[str, list[np.ndarray], float]]:
-    """The word cut into letters: (letter, strokes from x = 0 in x-heights, advance)."""
+def _owners(label: str, strokes: list[np.ndarray], spans: list[tuple[int, int]]) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """The points of the word's path, the stroke each is from and the letter each belongs to."""
     ext = [float(np.ptp(s[:, 0]) + np.ptp(s[:, 1])) / XH for s in strokes]
     # Dots and crossings made after the word go to the letter they sit on.
     late, reach = set(), -1e9
@@ -89,7 +95,7 @@ def _letters(label: str, strokes: list[np.ndarray], spans: list[tuple[int, int]]
     owner = np.full(len(pts), -1)
     peaks = [min(len(pts) - 1, 2 * (a + b)) for a, b in spans]
     if any(int(of[p]) in late for p, c in zip(peaks, label) if c != " "):
-        return []
+        return None
     start = 0
     for n in range(len(label)):
         if n + 1 < len(label):
@@ -109,6 +115,15 @@ def _letters(label: str, strokes: list[np.ndarray], spans: list[tuple[int, int]]
         x = float(pts[of == i, 0].mean())
         near = [abs(float(pts[(owner == n) & ~np.isin(of, list(late)), 0].mean()) - x) if ((owner == n) & ~np.isin(of, list(late))).any() else 9e9 for n in range(len(label))]
         owner[of == i] = int(np.argmin(near))
+    return pts, of, owner
+
+
+def _letters(label: str, strokes: list[np.ndarray], spans: list[tuple[int, int]]) -> list[tuple[str, list[np.ndarray], float]]:
+    """The word cut into letters: (letter, strokes from x = 0 in x-heights, advance)."""
+    owned = _owners(label, strokes, spans)
+    if owned is None:
+        return []
+    pts, of, owner = owned
     out = []
     lefts = [float(pts[owner == n, 0].min()) if (owner == n).any() else None for n in range(len(label))]
     for n, c in enumerate(label):
@@ -129,6 +144,35 @@ def _letters(label: str, strokes: list[np.ndarray], spans: list[tuple[int, int]]
         adv = (after - lefts[n]) / XH if joined else wide + 0.25
         out.append((c, [p.astype(np.float32) for p in mine], float(np.clip(adv, max(0.25, 0.6 * wide), wide + 0.8))))
     return out
+
+
+# Letters that look the same alone: which one it was, only the word can tell.
+ALIKE = ["oO0", "lI1i", "sS5", "cC", "vVuUr", "xX", "zZ2", "kK", "pP", "wW", "gq9y", "mM", "nNh", "bB6", "tTf", "yY", "jJ", "eE", "aA", "?"]
+
+
+def _stands_alone(net, c: str, strokes: list[np.ndarray]) -> bool:
+    """Whether a cut letter still reads as itself: a bad cut leaves a piece of it, or two."""
+    from features import features
+    from synth import INDEX
+
+    lp = net.run(None, {"features": features([s * XH for s in strokes])[None].astype(np.float32)})[0][0]
+    group = next((g for g in ALIKE if c in g), c)
+    return max(_align(lp, [INDEX[k]])[0] for k in {c, c.lower(), c.upper(), *group}) > -1.6
+
+
+def _style(letters: list[tuple[str, list[np.ndarray], float]], usual: dict[str, np.ndarray]) -> np.ndarray | None:
+    """A hand in four numbers: how wide, how tall, how slanted and how broken up its letters are,
+    against the usual for each letter."""
+    out = [_shape(st) - usual[c] for c, st, _ in letters if c in usual]
+    return np.mean(out, axis=0) if len(out) > 5 else None
+
+
+def _shape(strokes: list[np.ndarray]) -> np.ndarray:
+    p = np.concatenate(strokes)
+    d = np.concatenate([np.diff(s, axis=0) for s in strokes if len(s) > 1] or [np.zeros((1, 2))])
+    down = d[np.abs(d[:, 1]) > 1.2 * np.abs(d[:, 0])]
+    lean = float(-(down[:, 0] * np.sign(down[:, 1])).sum() / max(1e-3, np.abs(down[:, 1]).sum())) if len(down) else 0.0
+    return np.array([np.log(np.ptp(p[:, 0]) + 0.1) * 1.5, np.log(np.ptp(p[:, 1]) + 0.1) * 1.5, lean * 2.0, (len(strokes) - 1) * 0.5])
 
 
 def _cut(args: tuple[str, list[tuple[str, str, list[np.ndarray]]]]) -> list[tuple[str, str, list[np.ndarray], float, list]]:
@@ -154,18 +198,107 @@ def _cut(args: tuple[str, list[tuple[str, str, list[np.ndarray]]]]) -> list[tupl
         if not tries:
             continue
         score, text, spans = max(tries, key=lambda t: t[0])
-        out.append((key, text, strokes, score, _letters(text, strokes, spans) if spans and score > -2.2 else []))
+        letters = _letters(text, strokes, spans) if spans and score > -2.2 else []
+        out.append((key, text, strokes, score, [l for l in letters if _stands_alone(net, l[0], l[1])]))
     return out
 
 
-def _symbols() -> dict[str, list[tuple[list[np.ndarray], float]]]:
+# A word that can be cut: its text, for each letter its runs of points (stroke, points in x-heights),
+# and whether it can be cut before each letter and at its end.
+Piece = tuple[str, list[list[tuple[int, np.ndarray]]], list[bool]]
+
+
+def _pieces(args: tuple[str, list[tuple[int, str, list[np.ndarray]]]]) -> list[tuple[int, Piece]]:
+    import onnxruntime as ort
+
+    from features import features
+    from synth import encode
+
+    model, words = args
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 1
+    net = ort.InferenceSession(model, opts, providers=["CPUExecutionProvider"])
+    out = []
+    for hand, text, strokes in words:
+        lp = net.run(None, {"features": features(strokes)[None].astype(np.float32)})[0][0]
+        ids = encode(text)
+        if len(lp) < len(ids) + sum(a == b for a, b in zip(ids, ids[1:])):
+            continue
+        score, spans = _align(lp, ids)
+        owned = _owners(text, strokes, spans) if spans and score / len(ids) > -1.0 else None
+        if owned is None:
+            continue
+        pts, of, owner = owned
+        parts, whole = [], []
+        for n, c in enumerate(text):
+            runs = [(i, (pts[(owner == n) & (of == i)] / XH).astype(np.float32)) for i in range(len(strokes)) if ((owner == n) & (of == i)).any()]
+            parts.append(runs)
+            left = min((float(q[:, 0].min()) for _, q in runs), default=0.0)
+            whole.append(c == " " or (bool(runs) and _stands_alone(net, c, [q - [left, 0] for _, q in runs])))
+        if any(c != " " and not runs for c, runs in zip(text, parts)):
+            continue  # a letter was left with no ink
+        # A good cut leaves a whole letter on each side.
+        ends = [True, *(whole[n - 1] and whole[n] for n in range(1, len(text))), True]
+        out.append((hand, (text, parts, ends)))
+    return out
+
+
+def build_pieces(model: str) -> None:
+    words = [(i, text, strokes) for i, h in enumerate(load()["hands"]) for text, strokes in h["words"]]
+    words = [words[i] for i in np.random.default_rng(0).permutation(len(words))]
+    out: dict[int, list[Piece]] = defaultdict(list)
+    with ProcessPoolExecutor(5) as ex:
+        for part in ex.map(_pieces, [(model, words[i : i + 300]) for i in range(0, len(words), 300)]):
+            for hand, piece in part:
+                out[hand].append(piece)
+    PIECES_OUT.write_bytes(pickle.dumps(dict(out), protocol=5))
+    made = [p for v in out.values() for p in v]
+    print(len(made), "words of", len(words), "and", sum(sum(e[1:-1]) for _, _, e in made), "places to cut, of", sum(len(t) - 1 for t, _, _ in made))
+
+
+def piece(word: Piece, a: int, b: int) -> tuple[list[np.ndarray], float]:
+    """Letters a to b (not b itself) of a word as they were written: strokes from x = 0, advance."""
+    text, parts, _ = word
+    strokes: list[tuple[int, np.ndarray]] = []
+    for i, q in sorted((r for n in range(a, b) for r in parts[n]), key=lambda r: r[0]):
+        if strokes and strokes[-1][0] == i:
+            strokes[-1] = (i, np.concatenate([strokes[-1][1], q]))
+        else:
+            strokes.append((i, q))
+    left = min(float(q[:, 0].min()) for _, q in parts[a])
+    wide = max(float(q[:, 0].max()) for _, q in strokes) - left
+    after = min((float(q[:, 0].min()) for _, q in parts[b]), default=None) if b < len(text) and text[b] != " " else None
+    adv = wide + 0.25 if after is None else after - left
+    return [q - np.array([left, 0], dtype=np.float32) for _, q in strokes], float(np.clip(adv, max(0.25, 0.6 * wide), wide + 0.8))
+
+
+@lru_cache(1)
+def pieces() -> dict[int, list[Piece]]:
+    return pickle.loads(PIECES_OUT.read_bytes())
+
+
+@lru_cache(1)
+def cuts() -> dict[str, list[tuple[Piece, int]]]:
+    """Every run of 2 to 5 letters that can be cut out of a word, and where some of them are."""
+    out: dict[str, list[tuple[Piece, int]]] = defaultdict(list)
+    for words in pieces().values():
+        for word in words:
+            text, _, ends = word
+            for a in range(len(text)):
+                for b in range(a + 2, min(len(text), a + 5) + 1):
+                    if ends[a] and ends[b] and " " not in text[a:b] and len(out[text[a:b]]) < 150:
+                        out[text[a:b]].append((word, a))
+    return dict(out)
+
+
+def _symbols(member: str) -> dict[str, list[tuple[list[np.ndarray], float]]]:
     """HWRT's letters and digits, brought to the size and place each has on a line."""
     out: dict[str, list[tuple[list[np.ndarray], float]]] = defaultdict(list)
     tar = str(DATA / "hwrt" / "2015-01-28-data.tar")
     table = subprocess.run(["tar", "-xOf", tar, "symbols.csv"], capture_output=True, text=True, check=True).stdout
     names = {r[0]: r[1] for r in csv.reader(table.splitlines(), delimiter=";") if len(r[1]) == 1 and r[1].isalnum() and r[1].isascii()}
     # 1.2 GB unpacked, so it is read as it comes out of the archive.
-    with subprocess.Popen(["tar", "-xOf", tar, "train-data.csv"], stdout=subprocess.PIPE, text=True) as p:
+    with subprocess.Popen(["tar", "-xOf", tar, member], stdout=subprocess.PIPE, text=True) as p:
         for line in p.stdout:
             c = names.get(line.split(";", 1)[0])
             if c is None:
@@ -285,11 +418,13 @@ def build_symbols() -> None:
     print("test", {c: len(v) for c, v in test.items()})
 
 
-def build(model: str) -> None:
-    words = [(k, l, s) for split, k, l, s in pickle.loads((DATA / "didi" / "words.pkl").read_bytes()) if split == "train" and l not in HELD_WORDS]
+def build(model: str, split: str = "train") -> None:
+    """`split` "valid" and "test" make the letters of people no training sees, to measure with."""
+    train = split == "train"
+    words = [(k, l, s) for sp, k, l, s in pickle.loads((DATA / "didi" / "words.pkl").read_bytes()) if sp == split and not (train and l in HELD_WORDS)]
     n = 400
     with ProcessPoolExecutor(5) as ex:
-        symbols = ex.submit(_symbols)
+        symbols = ex.submit(_symbols, "train-data.csv" if train else "test-data.csv")
         cut = [r for part in ex.map(_cut, [(model, words[i : i + n]) for i in range(0, len(words), n)]) for r in part]
         pool = defaultdict(list, symbols.result())
     from_symbols = sum(map(len, pool.values()))
@@ -305,16 +440,35 @@ def build(model: str) -> None:
             pool[c].append((st, adv))
     rng = np.random.default_rng(0)
     pool = {c: [v[i] for i in rng.permutation(len(v))[:500]] for c, v in pool.items()}
-    out = {"hands": [{"letters": dict(h["letters"]), "words": h["words"]} for h in hands.values()], "pool": pool}
-    OUT.write_bytes(pickle.dumps(out, protocol=5))
+    usual = {c: np.median([_shape(st) for st, _ in v], axis=0) for c, v in pool.items()}
+    for h in hands.values():
+        h["style"] = _style([(c, st, adv) for c, v in h["letters"].items() for st, adv in v], usual)
+    out = {"hands": [{"letters": dict(h["letters"]), "words": h["words"], "style": h["style"]} for h in hands.values()], "pool": pool}
+    OUT[split].write_bytes(pickle.dumps(out, protocol=5))
     print(len(cut), "words, fit", np.round(np.quantile(scores, [0.05, 0.25, 0.5]), 2), "floor", round(floor, 2))
     print(sum(len(h["words"]) for h in hands.values()), "words and", sum(len(v) for h in hands.values() for v in h["letters"].values()), "letters of", len(hands), "drawings;", from_symbols, "symbols")
     print({c: len(v) for c, v in sorted(pool.items())})
 
 
-@lru_cache(1)
-def load() -> dict | None:
-    return pickle.loads(OUT.read_bytes()) if OUT.exists() else None
+@lru_cache(3)
+def load(split: str = "train") -> dict:
+    return pickle.loads(OUT[split].read_bytes())
+
+
+@lru_cache(3)
+def styles(split: str = "train") -> tuple[np.ndarray, np.ndarray]:
+    """The hands with enough letters to know their style: their numbers, and the styles."""
+    known = [(i, h["style"]) for i, h in enumerate(load(split)["hands"]) if h["style"] is not None]
+    return np.array([i for i, _ in known]), np.array([s for _, s in known])
+
+
+@lru_cache(3)
+def whole_styles(split: str = "train") -> np.ndarray:
+    """The styles of the whole hands (letters.py), measured as those of the drawings are."""
+    import letters
+
+    usual = {c: np.median([_shape(st) for st, _ in v], axis=0) for c, v in load("train")["pool"].items()}
+    return np.array([_style([(c, st, adv) for c, v in h.items() if c.islower() for st, adv in v], usual) for h in letters.load()["whole"][split]])
 
 
 @lru_cache(2)
@@ -323,4 +477,10 @@ def signs(split: str = "train") -> dict[str, list]:
 
 
 if __name__ == "__main__":
-    build_symbols() if sys.argv[1] == "symbols" else build(sys.argv[1])
+    if sys.argv[1] == "symbols":
+        build_symbols()
+    elif sys.argv[1] == "pieces":
+        build_pieces(sys.argv[2])
+    else:
+        for split in OUT:
+            build(sys.argv[1], split)

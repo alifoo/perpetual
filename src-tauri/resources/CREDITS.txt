@@ -1,3 +1,5 @@
+words-names.txt is a list of names and terms written for Perpetual (MIT).
+
 words-pt.txt, words-en.txt, pairs-pt.txt and pairs-en.txt are word counts made from the sentences of
 Tatoeba (https://tatoeba.org), licensed under CC BY 2.0 FR
 (https://creativecommons.org/licenses/by/2.0/fr/). The sentences were counted, not copied.
@@ -5,10 +7,14 @@ Tatoeba (https://tatoeba.org), licensed under CC BY 2.0 FR
 htr.onnx is Perpetual's handwriting model (MIT). It was trained on lines drawn with the Hershey
 fonts and with handwriting fonts under the SIL Open Font License (Google Fonts and the EMS fonts
 in Inkscape), writing Tatoeba sentences and public-domain books from Project Gutenberg, and on
-handwriting by people from two collections:
+handwriting by people from four collections:
 - the Digital Ink Diagram data (DIDI) by Google, licensed under CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/),
   https://github.com/google-research/google-research/tree/master/didi_dataset
+- UJI Pen Characters (Version 2) by D. Llorens et al., licensed under CC BY 4.0,
+  https://archive.ics.uci.edu/dataset/177
+- Pen-Based Recognition of Handwritten Digits by E. Alpaydin and F. Alimoglu, licensed under
+  CC BY 4.0, https://archive.ics.uci.edu/dataset/81
 - the Handwriting Recognition Toolkit data (HWRT) by Martin Thoma, symbols drawn by the users of
   Detexify, made available under the Open Database License (https://opendatacommons.org/licenses/odbl/1-0/),
   https://zenodo.org/records/50022

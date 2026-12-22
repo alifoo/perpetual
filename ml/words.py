@@ -1,8 +1,10 @@
 """The words the reader prefers, from Tatoeba's sentences (CC BY 2.0 FR, https://tatoeba.org), two
 files per language: `words-*.txt` has `word<TAB>times seen`, most common first; `pairs-*.txt` has
 which words follow which, line N for the Nth word: `next times next times ...`, words by number.
+`words-names.txt` has the names and terms of `terms.txt` that neither language has.
 
-  .venv/bin/python words.py     # data/tatoeba/{por,eng}.tsv.bz2 -> ../src-tauri/resources/
+  .venv/bin/python words.py          # data/tatoeba/{por,eng}.tsv.bz2 -> ../src-tauri/resources/
+  .venv/bin/python words.py names    # only words-names.txt, after a change in terms.txt
 
 One sentence in 50 is kept out of the counts and goes to `data/tatoeba/held-*.txt`, the modern
 text `decode_eval.py` measures on; the others go to `data/tatoeba/train-*.txt`.
@@ -12,6 +14,7 @@ from __future__ import annotations
 
 import bz2
 import re
+import sys
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -63,7 +66,17 @@ def build(args: tuple[str, str]) -> str:
     return f"{lang}: {len(seen)} sentences, {len(n)} words, {len(kept)} kept, rarest seen {kept[-1][1]}x"
 
 
+def names() -> str:
+    known = {l.split("\t")[0] for lang in ("pt", "en") for l in (OUT / f"words-{lang}.txt").read_text().splitlines()}
+    lines = [l for l in (HERE / "terms.txt").read_text().splitlines() if l[:1] != "#"]
+    new = sorted({w for l in lines for w in WORD.findall(l.lower()) if len(w) > 1 and set(w) <= LETTERS} - known)
+    (OUT / "words-names.txt").write_text("".join(f"{w}\n" for w in new))
+    return f"names: {len(new)}"
+
+
 if __name__ == "__main__":
-    with ProcessPoolExecutor(2) as ex:
-        for line in ex.map(build, [("por", "pt"), ("eng", "en")]):
-            print(line)
+    if sys.argv[1:] != ["names"]:
+        with ProcessPoolExecutor(2) as ex:
+            for line in ex.map(build, [("por", "pt"), ("eng", "en")]):
+                print(line)
+    print(names())

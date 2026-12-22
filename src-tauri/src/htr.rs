@@ -8,7 +8,7 @@
 //! fixture test at the bottom of this file.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use tract_onnx::prelude::*;
 
@@ -17,8 +17,11 @@ use crate::decode::{decode, Language, List, Tuning, Words};
 /// The characters the model writes, in its output order after the CTC blank (`ml/synth.py`).
 const CHARSET: &str = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇ.,;:!?'\"-()/%&+=*#@$<>[]_→←↔↑↓⇒⇔✓☐☑☒★♥⚡•°²³×÷±≈≠≤≥≡~∞√∑∏∫∂∇∝∈∅∀∃∴∵αβγδεθλμπρστφψωΔΩ£€§{}";
 const MODEL_FILE: &str = "htr.onnx";
+const NAMES_FILE: &str = "words-names.txt";
 /// Distance between resampled points, in rows.
 const STEP: f64 = 0.03;
+/// A dot of the pen gets as many points as this, or "..." is over before the network can write it down.
+const LEAST: usize = 8;
 /// Input points per output frame (two convolutions with stride 2).
 const FRAME: usize = 4;
 
@@ -82,11 +85,12 @@ pub fn features(strokes: &[Vec<f64>], baseline: f64, row_h: f64) -> (Vec<[f32; 4
     (rows, xs)
 }
 
-/// Points every STEP along the path, its first and last kept (`ml/features.py: resample`).
+/// Points every STEP along the path, its first and last kept, and never fewer than LEAST
+/// (`ml/features.py: resample`).
 fn resample(pts: &[(f64, f64)]) -> Vec<(f32, f32)> {
     let f = |p: (f64, f64)| (p.0 as f32, p.1 as f32);
     if pts.len() < 2 {
-        return vec![f(pts[0])];
+        return vec![f(pts[0]); LEAST];
     }
     let mut cum = vec![0.0];
     for w in pts.windows(2) {
@@ -94,13 +98,16 @@ fn resample(pts: &[(f64, f64)]) -> Vec<(f32, f32)> {
         cum.push(cum.last().copied().unwrap_or(0.0) + d);
     }
     let total = *cum.last().unwrap_or(&0.0);
-    if total < STEP {
-        return if total > 1e-6 { vec![f(pts[0]), f(pts[pts.len() - 1])] } else { vec![f(pts[0])] };
+    if total <= 1e-6 {
+        return vec![f(pts[0]); LEAST];
     }
     let n = (total / STEP).floor() as usize;
     let mut at: Vec<f64> = (0..=n).map(|k| k as f64 * STEP).collect();
     if total - at[n] > STEP * 0.25 {
         at.push(total);
+    }
+    if at.len() < LEAST {
+        at = (0..LEAST).map(|k| total * k as f64 / (LEAST - 1) as f64).collect();
     }
     let mut out = Vec::with_capacity(at.len());
     let mut j = 0;
@@ -144,12 +151,28 @@ fn language(dir: &Path) -> &'static Language {
     })
 }
 
-/// The words inside names of notes and concepts ("Física quântica" gives two), each once.
-fn own_words(names: &[String]) -> Words {
+/// The words the reader prefers beyond the two languages, set by `ink_words`.
+static OWN: Mutex<Option<Arc<Words>>> = Mutex::new(None);
+
+fn own(dir: &Path) -> Arc<Words> {
+    let mut own = OWN.lock().unwrap_or_else(|e| e.into_inner());
+    own.get_or_insert_with(|| Arc::new(own_words(&[], &names_and_terms(dir), language(dir)))).clone()
+}
+
+/// Names and terms neither language has (`ml/words.py`).
+fn names_and_terms(dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join(NAMES_FILE)).unwrap_or_default().lines().map(str::to_string).collect()
+}
+
+/// The words inside names of notes ("Física quântica" gives two), and those of `words` that
+/// neither language has, each once.
+fn own_words(names: &[String], words: &[String], language: &Language) -> Words {
+    let new = words.iter().map(|w| w.to_lowercase()).filter(|w| !language.knows(w));
     let mut words: Vec<String> = names
         .iter()
         .flat_map(|n| n.split(|c: char| !c.is_alphabetic() && c != '-' && c != '\''))
         .map(|w| w.trim_matches(['-', '\'']).to_lowercase())
+        .chain(new)
         .filter(|w| w.chars().count() > 1)
         .collect();
     words.sort();
@@ -157,16 +180,15 @@ fn own_words(names: &[String]) -> Words {
     Words::new(words.iter().map(|w| (w.as_str(), 1.0)))
 }
 
-/// Reads one row of handwriting. `dir` holds the model and the word lists; `names` are the person's
-/// notes and concepts, whose words are preferred.
-pub fn read(dir: &Path, names: &[String], strokes: &[Vec<f64>], baseline: f64, row_h: f64) -> Result<Reading, String> {
+/// Reads one row of handwriting. `dir` holds the model and the word lists.
+pub fn read(dir: &Path, strokes: &[Vec<f64>], baseline: f64, row_h: f64) -> Result<Reading, String> {
     let (feats, xs) = features(strokes, baseline, row_h);
     if feats.len() < 4 {
         return Ok(Reading::default());
     }
     let lp = run(&dir.join(MODEL_FILE), &feats)?;
     let chars: Vec<char> = CHARSET.chars().collect();
-    let decoded = decode(&lp, &chars, language(dir), &own_words(names), &Tuning::default());
+    let decoded = decode(&lp, &chars, language(dir), &own(dir), &Tuning::default());
     // Collapse runs of spaces and trim, keeping each character's frame.
     let mut kept: Vec<(char, usize)> = Vec::new();
     for (c, f) in decoded {
@@ -197,9 +219,23 @@ fn resources(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-pub async fn ink_read(app: tauri::AppHandle, strokes: Vec<Vec<f64>>, baseline: f64, row_h: f64, words: Vec<String>) -> Result<Reading, String> {
+pub async fn ink_read(app: tauri::AppHandle, strokes: Vec<Vec<f64>>, baseline: f64, row_h: f64) -> Result<Reading, String> {
     let dir = resources(&app)?;
-    tokio::task::spawn_blocking(move || read(&dir, &words, &strokes, baseline, row_h)).await.map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || read(&dir, &strokes, baseline, row_h)).await.map_err(|e| e.to_string())?
+}
+
+/// Teaches the reader the person's own words: the names of the notes, and words written in them.
+#[tauri::command]
+pub async fn ink_words(app: tauri::AppHandle, names: Vec<String>, words: Vec<String>) -> Result<(), String> {
+    let dir = resources(&app)?;
+    tokio::task::spawn_blocking(move || {
+        let mut all = names_and_terms(&dir);
+        all.extend(words);
+        let words = own_words(&names, &all, language(&dir));
+        *OWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(words));
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Loads the model and the word lists before the first row is written, so the first reading is as
@@ -254,7 +290,7 @@ mod tests {
         for case in cases {
             let strokes: Vec<Vec<f64>> = serde_json::from_value(case["strokes"].clone()).unwrap();
             let t0 = std::time::Instant::now();
-            let r = read(Path::new(&dir), &[], &strokes, case["baseline"].as_f64().unwrap(), case["row_h"].as_f64().unwrap()).unwrap();
+            let r = read(Path::new(&dir), &strokes, case["baseline"].as_f64().unwrap(), case["row_h"].as_f64().unwrap()).unwrap();
             assert_eq!(r.text.chars().count(), r.chars.len());
             eprintln!("{:?} -> {:?} ({:?})", case["text"].as_str().unwrap_or(""), r.text, t0.elapsed());
         }
@@ -262,8 +298,17 @@ mod tests {
 
     #[test]
     fn splits_names_into_words() {
-        let words = own_words(&["Física quântica (aula 3)".into(), "física".into(), "- R".into()]);
-        let one = own_words(&["física quântica aula".into()]);
+        let none = Language::new(&[]);
+        let words = own_words(&["Física quântica (aula 3)".into(), "física".into(), "- R".into()], &[], &none);
+        let one = own_words(&["física quântica aula".into()], &[], &none);
         assert_eq!(format!("{words:?}"), format!("{one:?}"));
+    }
+
+    #[test]
+    fn learns_only_words_no_language_has() {
+        let language = Language::new(&[List::parse("casa\t10\n", "")]);
+        let words = own_words(&[], &["Casa".into(), "Kubernetes".into(), "cas".into()], &language);
+        let two = own_words(&["cas kubernetes".into()], &[], &language);
+        assert_eq!(format!("{words:?}"), format!("{two:?}"));
     }
 }

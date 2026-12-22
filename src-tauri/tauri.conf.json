@@ -87,6 +87,7 @@
       "resources/htr.onnx",
       "resources/words-pt.txt",
       "resources/words-en.txt",
+      "resources/words-names.txt",
       "resources/pairs-pt.txt",
       "resources/pairs-en.txt"
     ]

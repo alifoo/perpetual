@@ -1,0 +1,128 @@
+people	6	Go
+people	20	yellow
+people	22	Go
+people	38	purple
+people	62	yellow
+people	71	eggshell
+people	74	Repair
+people	88	Move
+people	170	cobalt blue
+people	195	Open
+unseen	59	payment
+unseen	62	auburn
+unseen	80	violet
+unseen	109	artichoke
+unseen	118	Turn off
+unseen	136	Resume
+unseen	137	Unplug
+unseen	153	auburn
+unseen	154	fuchsia
+unseen	175	Turn off
+unseen	190	Advance
+unseen	192	Unplug
+people	202	Plug
+people	217	Turn on
+people	248	Wait
+people	258	website
+people	272	charcoal
+people	278	light green
+people	305	Replace
+people	315	dark gray
+people	316	Wait
+people	321	Plug
+people	324	target
+people	335	customer care
+people	360	pink
+people	368	Plug
+unseen	253	hotline
+unseen	255	navy blue
+unseen	275	Resume
+unseen	276	fuchsia
+unseen	302	Turn off
+unseen	313	Resume
+unseen	334	Turn off
+unseen	338	customer
+unseen	358	payment
+unseen	373	Quit?
+unseen	381	Turn off
+unseen	384	auburn
+unseen	385	Advance
+people	412	dark chestnut
+people	415	cobalt blue
+people	416	Plug
+people	424	Plug
+people	438	Move
+people	457	Switch
+people	459	yellow
+people	462	Switch
+people	470	website
+people	485	Turn on
+people	494	Stop
+people	524	billing
+people	571	teal
+people	590	Quit
+unseen	402	navy blue
+unseen	416	customer
+unseen	437	Turn off
+unseen	455	Resume
+unseen	475	Unplug
+unseen	486	magenta
+unseen	488	Advance
+unseen	492	Advance
+unseen	498	Turn off
+unseen	500	violet
+unseen	506	magenta
+unseen	520	navy blue
+unseen	523	Unplug
+unseen	533	artichoke
+unseen	546	Unplug
+unseen	548	Advance
+unseen	561	Resume
+unseen	578	Turn off
+unseen	588	Advance
+unseen	597	Resume
+people	639	light blue
+people	660	Close
+people	669	Stop
+people	763	Create
+people	796	Go
+unseen	617	Unplug
+unseen	648	Advance
+unseen	666	fuchsia
+unseen	667	Turn off
+unseen	678	help
+unseen	683	Quit?
+unseen	697	Unplug
+unseen	711	artichoke
+unseen	714	Turn off
+unseen	718	Advance
+unseen	728	Turn off
+unseen	732	Quit?
+unseen	749	documentation
+unseen	764	Advance
+unseen	765	violet
+unseen	768	payment
+unseen	779	Unplug
+people	809	name
+people	811	payroll
+people	861	last name
+people	868	chocolate
+people	904	support
+people	958	email
+people	960	employee
+unseen	820	navy blue
+unseen	845	fuchsia
+unseen	871	magenta
+unseen	876	Unplug
+unseen	891	fuchsia
+unseen	894	Quit?
+unseen	910	artichoke
+unseen	927	Turn off
+unseen	930	shipment
+unseen	938	payment
+unseen	946	street
+unseen	952	Unplug
+unseen	985	Unplug
+unseen	992	Turn off
+unseen	997	auburn
+unseen	999	Quit?

@@ -155,7 +155,7 @@ export function openTeach() {
       lastRead = "";
       return;
     }
-    void invoke<{ text: string }>("ink_read", { strokes: paths, baseline: base, rowH: ROW_H, words: [] }).then(
+    void invoke<{ text: string }>("ink_read", { strokes: paths, baseline: base, rowH: ROW_H }).then(
       (r) => {
         if (id !== reading) return;
         lastRead = r.text;
