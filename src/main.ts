@@ -573,7 +573,7 @@ function renderStatus() {
   }
   if (updateState.ready) {
     const { version, on_quit } = updateState.ready;
-    const s = document.createElement("div");
+    const s = document.createElement("button");
     s.className = "status-bar-item update-status";
     s.textContent = isMobile ? `Update to ${version}` : "Restart to update";
     s.title = `Perpetual ${version} is downloaded. ${on_quit ? "It goes in when you quit, or now if you click." : "Click to install it. Your system may ask for your password."}`;
