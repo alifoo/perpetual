@@ -11,7 +11,6 @@
   ],
   "permissions": [
     "core:default",
-    "core:app:allow-exit",
     "opener:default",
     "dialog:allow-ask",
     "dialog:allow-message"
