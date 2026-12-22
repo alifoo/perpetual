@@ -1,6 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { keys } from "./keys";
+import { isMobile, keys } from "./keys";
 import { resizableDialog } from "./resize";
 import type { SyncInfo } from "./sync";
 
@@ -90,7 +90,7 @@ export function applyAppearance() {
   html.classList.toggle("theme-dark", dark);
   html.classList.toggle("theme-light", !dark);
   html.style.setProperty("--font-text-size", `${settings.fontSize}px`);
-  getCurrentWindow().setTheme(settings.theme === "system" ? null : settings.theme);
+  if (!isMobile) void getCurrentWindow().setTheme(settings.theme === "system" ? null : settings.theme);
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => settings.theme === "system" && applyAppearance());
 
@@ -155,6 +155,8 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
         <div class="vertical-tab-content"></div>
       </div>
     </div>`;
+  // These need a program a tablet can't run: git, and a model on the same computer.
+  if (isMobile) for (const s of ["ai", "sync"]) bg.querySelector(`[data-s="${s}"]`)?.remove();
   const content = bg.querySelector(".vertical-tab-content") as HTMLElement;
   resizableDialog(bg.querySelector(".modal") as HTMLElement, "settings", { w: 560, h: 360 });
   const close = () => {
@@ -457,8 +459,9 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       p.className = "setting-item-description";
       p.textContent = "Perpetual. A notebook for a lifetime of learning. Opens notes, canvases, bases, images, audio, video and PDF.";
       void getVersion().then((v) => (p.textContent = `Perpetual ${v}. A notebook for a lifetime of learning. Opens notes, canvases, bases, images, audio, video and PDF.`));
+      content.append(p);
+      if (isMobile) return;
       content.append(
-        p,
         item("Update automatically", "A new version is downloaded in the background and goes in when you quit.", toggle(settings.updates, (v) => {
           settings.updates = v;
           actions.updatesChanged();

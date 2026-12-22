@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import { icon } from "./icons";
+import { fingersOn, fingerWrites } from "./inkTouch";
 import { keys } from "./keys";
 import { lateSave, onSaveAll } from "./saves";
 import { inkEffects, inkRanges } from "./editor";
@@ -374,6 +375,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   const undoBtn = tool("undo", keys("Undo the last stroke (⌘Z)"), "undo");
   const brushBtn = tool("brush", "Brush: stabilization and pressure", "brush");
   brushBtn.onclick = () => openBrushPanel(brushBtn);
+  const fingerBtn = tool("finger", "", "hand");
+  fingerBtn.hidden = navigator.maxTouchPoints === 0;
   const fontBtns = FONTS.map((f, i) => {
     const b = document.createElement("button");
     b.className = "ink-font";
@@ -456,6 +459,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
 
   const syncBar = () => {
     fontBtns.forEach((b, i) => b.classList.toggle("is-on", i === handFont()));
+    fingerBtn.classList.toggle("is-on", fingerWrites());
+    fingerBtn.title = fingerWrites() ? "Your finger writes, two fingers scroll" : "Your finger scrolls, only the pen writes";
     const { letters } = handStats();
     handBtn.textContent = letters ? `Your hand: ${letters} ${letters === 1 ? "letter" : "letters"}` : "Learning your hand";
   };
@@ -1376,7 +1381,6 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   let pen = brush();
   let startedAt = 0;
   let startStamp = 0;
-  let penSeen = false;
   let erasingNow = false;
 
   const eraseAt = (x: number, y: number) => {
@@ -1416,17 +1420,33 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
 
   /** The pointer that is writing or erasing now. */
   let writer: number | null = null;
+  const fingers = fingersOn({
+    sheet: el,
+    canvas,
+    writing: () => writer !== null,
+    drop() {
+      if (writer !== null && canvas.hasPointerCapture(writer)) canvas.releasePointerCapture(writer);
+      writer = null;
+      erasingNow = false;
+      current = null;
+      clearTimeout(held.timer);
+      redraw();
+    },
+    changed: syncBar,
+  });
+  fingerBtn.onclick = fingers.toggle;
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "pen") penSeen = true;
-    if (e.pointerType === "touch" && penSeen) return;
-    if (e.button !== 0 && e.button !== 5) return;
+    if (fingers.scrolls(e)) return;
+    // The button on a pen's side (2) erases, as its other end does (5).
+    const penErases = e.pointerType === "pen" && (e.buttons & (2 | 32)) !== 0;
+    if (e.button !== 0 && e.button !== 5 && !penErases) return;
     // One pointer at a time: a palm or a nudged mouse must not join the pen's stroke.
     if (writer !== null && writer !== e.pointerId) return;
     writer = e.pointerId;
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     const [x, y] = toPage(e);
-    erasingNow = using === "erase" || e.button === 5 || (e.buttons & 32) !== 0;
+    erasingNow = using === "erase" || e.button === 5 || penErases;
     if (erasingNow) {
       eraseAt(x ?? 0, y ?? 0);
       return;
@@ -1535,6 +1555,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     destroy() {
       ro.disconnect();
       clearTimeout(held.timer);
+      fingers.stop();
       void drawings.flush();
       offSave();
       pages.delete(schedule);

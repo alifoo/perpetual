@@ -44,7 +44,7 @@ import { openSwitcher } from "./switcher";
 import { createTree } from "./tree";
 import { promptText, showMenu } from "./ui";
 import { backlinksOf, dropFile, loadVault, onVaultChange, resolveLink, updateNote, vault } from "./vault";
-import { isMac, keys } from "./keys";
+import { isMac, isMobile, keys } from "./keys";
 import { movesFor, rewriteLinks } from "./relink";
 import { saveAll } from "./saves";
 import { checkForUpdate, forgetUpdate, onUpdateChange, restartToUpdate, startUpdates, updateState } from "./update";
@@ -54,7 +54,7 @@ import { renderGraph } from "./views/graph";
 import { renderMedia } from "./views/media";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-document.documentElement.classList.add(isMac ? "mod-macos" : "mod-other");
+document.documentElement.classList.add(isMobile ? "mod-mobile" : isMac ? "mod-macos" : "mod-other");
 for (const el of document.querySelectorAll<HTMLElement>("[title]")) el.title = keys(el.title);
 
 for (const el of document.querySelectorAll<HTMLElement>("[data-icon]")) el.innerHTML = icon(el.dataset.icon as IconName);
@@ -167,6 +167,7 @@ async function openPath(path: string, newTab = false) {
     await setRoot(root);
   }
   await navigate({ path, special: null }, { newTab });
+  if (narrow.matches) setLeft(false);
 }
 
 async function goHistory(dir: "back" | "fwd") {
@@ -247,7 +248,7 @@ function renderTabs() {
   );
   bar.querySelector(".is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   const title = tabTitle(active);
-  getCurrentWindow().setTitle(vault.root ? `${title} - ${fileName(vault.root)} - Perpetual` : `${title} - Perpetual`);
+  if (!isMobile) void getCurrentWindow().setTitle(vault.root ? `${title} - ${fileName(vault.root)} - Perpetual` : `${title} - Perpetual`);
 }
 
 // ---------- Tab content ----------
@@ -433,9 +434,17 @@ function setInk(mode: InkMode) {
   renderView();
 }
 
+/** A tablet held upright: no room for two pages side by side, nor for the files beside the note. */
+const narrow = matchMedia(isMobile ? "(max-width: 900px)" : "not all");
+narrow.addEventListener("change", () => {
+  if (!narrow.matches) return;
+  setLeft(false);
+  if (active.ink === "split") setInk("ink");
+});
+
 /** Text only, then handwriting beside the text, then handwriting alone. */
 function cycleInk() {
-  setInk(active.ink === "off" ? "split" : active.ink === "split" ? "ink" : "off");
+  setInk(active.ink === "off" && !narrow.matches ? "split" : active.ink === "ink" ? "off" : "ink");
 }
 
 /** The sheet on the desk, with the column where windows dock to its right edge. */
@@ -485,7 +494,7 @@ function renderEmpty() {
   for (const [label, key, run] of actions) {
     const a = document.createElement("div");
     a.className = "empty-state-action";
-    a.textContent = `${label} (${keys(key)})`;
+    a.textContent = isMobile ? label : `${label} (${keys(key)})`;
     a.onclick = run;
     list.append(a);
   }
@@ -801,8 +810,10 @@ async function newNote(dir = vault.root, name?: string) {
   await tree.refresh();
   await navigate({ path, special: null }, { newTab: !name && !!active.nav.path });
   active.mode = "edit";
-  renderView(true);
-  if (!name) {
+  // On a tablet a new note is a page to write on.
+  if (isMobile) active.ink = "ink";
+  renderView(!isMobile);
+  if (!name && !isMobile) {
     // A new note opens with its title selected, ready to rename.
     const t = content.querySelector<HTMLElement>(".inline-title");
     if (t) {
@@ -884,24 +895,32 @@ async function dailyNote() {
 
 // ---------- Vault ----------
 
+/** What a file's menu says about where it is on the disk. A tablet shows no folders. */
+const onDisk = (path: string) =>
+  isMobile
+    ? []
+    : [
+        { label: "Copy path", run: () => void navigator.clipboard.writeText(path) },
+        { label: isMac ? "Reveal in Finder" : "Show in folder", run: () => void revealItemInDir(path) },
+      ];
+
 const tree = createTree($("tree"), {
   open: (p, n) => void openPath(p, n),
   context: (e, path, isDir) => {
-    const reveal = { label: isMac ? "Reveal in Finder" : "Show in folder", run: () => void revealItemInDir(path) };
+    const reveal = onDisk(path);
     const items = isDir
       ? [
           { label: "New note", run: () => void newNote(path) },
           { label: "New folder", run: () => void newFolder(path) },
           "separator" as const,
           { label: "Rename...", run: () => void askRename(path) },
-          reveal,
+          ...reveal.slice(1),
         ]
       : [
           { label: "Open in new tab", run: () => void openPath(path, true) },
           "separator" as const,
           { label: "Rename...", run: () => void askRename(path) },
-          { label: "Copy path", run: () => void navigator.clipboard.writeText(path) },
-          reveal,
+          ...reveal,
         ];
     showMenu(e.clientX, e.clientY, items);
   },
@@ -961,6 +980,18 @@ function setLeft(openIt: boolean) {
   saveSettings();
   document.body.classList.toggle("is-left-sidedock-collapsed", !openIt);
 }
+// Upright, the files cover the note: a touch beside them puts them away and does nothing else.
+for (const type of ["pointerdown", "click"] as const)
+  document.querySelector(".workspace-main")?.addEventListener(
+    type,
+    (e) => {
+      if (!narrow.matches || !settings.leftOpen) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (type === "click") setLeft(false);
+    },
+    { capture: true },
+  );
 type PaneName = "files" | "ecosystem" | "search";
 function showPane(name: PaneName) {
   setLeft(true);
@@ -1028,9 +1059,10 @@ onClick("mode-toggle", toggleMode);
 onClick("ink-toggle", () => {
   const b = $("ink-toggle").getBoundingClientRect();
   const mark = (m: InkMode, label: string) => ({ label: `${active.ink === m ? "✓ " : "    "}${label}`, run: () => setInk(m) });
-  showMenu(b.left, b.bottom + 4, [mark("off", "Text"), mark("split", "Handwriting beside the text"), mark("ink", "Handwriting only")]);
+  showMenu(b.left, b.bottom + 4, [mark("off", "Text"), ...(narrow.matches ? [] : [mark("split", "Handwriting beside the text")]), mark("ink", "Handwriting only")]);
 });
 onClick("vault-switch", (e) => {
+  if (isMobile) return;
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   const others = recentVaults().filter((v) => v !== vault.root);
   showMenu(r.left, r.top - 8 - 30 * (others.length + 3), [
@@ -1047,8 +1079,7 @@ onClick("more", (e) => {
   showMenu(r.right - 220, r.bottom + 4, [
     ...(isText(active.kind) ? [{ label: active.mode === "edit" ? "Read" : "Edit", run: toggleMode }] : []),
     { label: "Rename...", run: () => void askRename(path) },
-    { label: "Copy path", run: () => void navigator.clipboard.writeText(path) },
-    { label: isMac ? "Reveal in Finder" : "Show in folder", run: () => void revealItemInDir(path) },
+    ...onDisk(path),
     "separator",
     { label: "Close tab", run: () => void closeTab(active) },
   ]);
@@ -1101,7 +1132,7 @@ window.addEventListener(
     if (!mod) return;
     if (e.altKey && key === "arrowleft") return run(() => goHistory("back"));
     if (e.altKey && key === "arrowright") return run(() => goHistory("fwd"));
-    if (key === "o" && e.shiftKey) run(openVaultDialog);
+    if (key === "o" && e.shiftKey) run(isMobile ? switcher : openVaultDialog);
     else if (key === "o") run(switcher);
     else if (key === "f" && e.shiftKey) run(() => showPane("search"));
     else if (key === "n") run(() => newNote());
@@ -1212,9 +1243,10 @@ async function restoreWorkspace() {
 // ---------- Start ----------
 
 applyAppearance();
-setLeft(settings.leftOpen);
+const filesOpen = settings.leftOpen;
 showPane("files");
-await setRoot(settings.root);
+setLeft(filesOpen && !narrow.matches);
+await setRoot((await invoke<string | null>("notes_home")) ?? settings.root);
 await restoreWorkspace();
 /** Opens a file the system handed over (command line, Finder), reusing its tab when it is open. */
 async function openFromSystem(path: string) {

@@ -884,3 +884,49 @@ select.dropdown {
 .ink-teach-score { flex: 1; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .ink-teach-buttons button { padding: 5px 12px; border-radius: 7px; border: 1px solid var(--background-modifier-border); background: var(--background-primary); color: var(--text-normal); cursor: pointer; }
 .ink-teach-buttons button.is-primary { background: var(--text-normal); color: var(--background-primary); border-color: transparent; }
+
+/* ---------- Tablet: fingers instead of a mouse, and the screen's own bars around the app ---------- */
+
+.mod-mobile {
+  --header-height: 48px;
+  --left-width: 300px;
+  --tap: 40px;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+.mod-mobile body { user-select: none; -webkit-user-select: none; }
+.mod-mobile .app-container {
+  height: 100dvh; box-sizing: border-box; background: var(--chrome-flat);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.mod-mobile .titlebar-left { padding-left: 8px; }
+.mod-mobile .clickable-icon { width: var(--tap); height: var(--tap); border-radius: 9px; }
+.mod-mobile .view-header { height: 46px; }
+.mod-mobile .view-header-title-container { font-size: 14px; }
+.mod-mobile .workspace-tab-header { height: 34px; border-radius: 17px; }
+.mod-mobile .workspace-tab-header-inner-title { font-size: 14px; }
+.mod-mobile .workspace-tab-header-inner-close-button { width: 30px; height: 30px; opacity: 0.75; }
+.mod-mobile .nav-filter { height: 36px; border-radius: 18px; }
+/* Text under 16px would make some systems zoom into the field. */
+.mod-mobile .nav-filter input, .mod-mobile .setting-text { font-size: 16px; }
+.mod-mobile .tree-item { min-height: 40px; font-size: 15px; }
+.mod-mobile .vault-switcher .svg-icon { display: none; }
+.mod-mobile .resize-handle, .mod-mobile .sheet-handle { display: none; }
+.mod-mobile .belt-button { width: 44px; height: 40px; }
+.mod-mobile .menu-item { min-height: 40px; display: flex; align-items: center; font-size: 15px; }
+.mod-mobile .vertical-tab-nav-item { min-height: 40px; display: flex; align-items: center; }
+.mod-mobile .sheet-controls { display: none; }
+.mod-mobile .status-bar { right: env(safe-area-inset-right); bottom: env(safe-area-inset-bottom); }
+.mod-mobile .ink-bar { height: 50px; }
+.mod-mobile .ink-canvas { top: 50px; }
+.mod-mobile .ink-tool { width: 42px; height: 38px; }
+.mod-mobile .ink-tool .svg-icon { width: 19px; height: 19px; }
+.mod-mobile .ink-font { height: 38px; min-width: 42px; }
+.mod-mobile .ink-hand, .mod-mobile .ink-flip { height: 34px; border-radius: 17px; }
+
+/* Held upright, the files open over the note, and a touch outside closes them. */
+@media (max-width: 900px) {
+  .mod-mobile .workspace { position: relative; }
+  .mod-mobile .side-dock-left { position: absolute; top: 0; bottom: 0; left: 0; z-index: 30; box-shadow: 12px 0 40px rgb(0 0 0 / 0.25); }
+  .mod-mobile body:not(.is-left-sidedock-collapsed) .workspace-main::before { content: ""; position: absolute; inset: 0; z-index: 29; background: rgb(0 0 0 / 0.18); }
+}

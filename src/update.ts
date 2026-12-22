@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isMobile } from "./keys";
 import { settings } from "./settings";
 
 // The app updates itself (update.rs): a newer version is downloaded while the person works and goes
@@ -41,6 +42,7 @@ export async function forgetUpdate() {
 export const restartToUpdate = () => invoke("update_restart");
 
 export function startUpdates() {
+  if (isMobile) return;
   const tick = () => {
     if (settings.updates) void checkForUpdate();
   };
