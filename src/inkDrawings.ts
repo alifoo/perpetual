@@ -5,8 +5,8 @@ import { ROW_H, STRIDE } from "./inkPage";
 /**
  * The drawings of an open ink page. Each one is an SVG file beside the note, shown where the note
  * has `![[its name]]` on a line of its own. The file is the drawing: its strokes are read from it
- * when the page opens and written back as they change, so they sync like any other file. Only the
- * row it was drawn on, which the note cannot say, is kept with the page's ink.
+ * when the page opens and written back as they change, so they sync like any other file. Only how
+ * far below the text before it it starts, which the note cannot say, is kept with the page's ink.
  */
 
 /** The drawing files of a note, by file name. */
@@ -26,13 +26,13 @@ export class Drawings {
   private readonly asked = new Set<string>();
   private readonly timers = new Map<string, number>();
   private readonly files: DrawingFiles;
-  private readonly rows: Record<string, number>;
+  private readonly gaps: Record<string, number>;
   private readonly changed: () => void;
   private readonly failed: (e: unknown) => void;
 
-  constructor(files: DrawingFiles, rows: Record<string, number>, changed: () => void, failed: (e: unknown) => void) {
+  constructor(files: DrawingFiles, gaps: Record<string, number>, changed: () => void, failed: (e: unknown) => void) {
     this.files = files;
-    this.rows = rows;
+    this.gaps = gaps;
     this.changed = changed;
     this.failed = failed;
   }
@@ -46,10 +46,9 @@ export class Drawings {
       else if (!this.asked.has(name)) {
         this.asked.add(name);
         void this.files.read(name).then((svg) => {
-          const row = this.rows[name] ?? 0;
-          const strokes = svg === null ? null : fromSvg(svg, row);
+          const strokes = svg === null ? null : fromSvg(svg, 0);
           if (!strokes?.length || this.all.has(name)) return;
-          this.all.set(name, { name, row, rows: rowsOf(boundsOf(strokes)).rows, strokes: strokes.map((pts, i) => ({ id: `${name}#${i}`, at: 0, pts })) });
+          this.all.set(name, { name, row: 0, rows: rowsOf(boundsOf(strokes)).rows, strokes: strokes.map((pts, i) => ({ id: `${name}#${i}`, at: 0, pts })) });
           this.changed();
         }, this.failed);
       }
@@ -57,9 +56,13 @@ export class Drawings {
     return out;
   }
 
-  /** Whether the page remembers where this drawing was drawn. */
-  placed(name: string): boolean {
-    return this.rows[name] !== undefined;
+  /** Rows from the text before the drawing to its first row, when the page remembers it. */
+  gap(name: string): number | null {
+    return this.gaps[name] ?? null;
+  }
+
+  setGap(name: string, gap: number) {
+    this.gaps[name] = gap;
   }
 
   create(strokes: DrawnStroke[]): Drawing {
@@ -89,7 +92,7 @@ export class Drawings {
     clearTimeout(this.timers.get(d.name));
     this.timers.delete(d.name);
     this.all.delete(d.name);
-    delete this.rows[d.name];
+    delete this.gaps[d.name];
     void this.files.remove(d.name).catch(this.failed);
   }
 
@@ -99,7 +102,6 @@ export class Drawings {
     for (const s of d.strokes)
       for (const pts of s.pen ? [s.pts, s.pen] : [s.pts]) for (let i = 1; i < pts.length; i += STRIDE) pts[i] = Math.round(((pts[i] ?? 0) + dy) * 10) / 10;
     d.row = row;
-    this.rows[d.name] = row;
   }
 
   /** Writes at once what is waiting to be written. */
@@ -114,9 +116,10 @@ export class Drawings {
 
   private touch(d: Drawing) {
     const { row, rows } = rowsOf(boundsOf(d.strokes.map((s) => s.pts)));
+    const gap = this.gaps[d.name];
+    if (gap !== undefined) this.gaps[d.name] = gap + row - d.row;
     d.row = row;
     d.rows = rows;
-    this.rows[d.name] = row;
     clearTimeout(this.timers.get(d.name));
     this.timers.set(
       d.name,

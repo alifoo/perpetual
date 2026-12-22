@@ -323,3 +323,144 @@ export function surrounded(x: number, y: number, strokes: number[][]): boolean {
     }
   return met.every(Boolean);
 }
+
+// ---------- Arrows in a line of text ----------
+
+/** A run of strokes in a line: writing to read, or an arrow, which is a character by itself. */
+export type Run = { arrow: string | null; strokes: number[] };
+
+/** Which ends of a level line have a head: strokes that open back from the end, above and below. */
+function headAt(end: Pt, dir: 1 | -1, shaft: number, strokes: number[][], free: number[]): number[] | null {
+  const R = ROW_H;
+  const used: number[] = [];
+  let up = false;
+  let down = false;
+  for (const i of free) {
+    const pts = toPts(strokes[i] ?? []);
+    const b = boundsOf([strokes[i] ?? []]);
+    const h = b.y1 - b.y0;
+    if (h > R * 0.8 || b.x1 - b.x0 > Math.max(R * 0.65, shaft * 0.5) || h < R * 0.04) continue;
+    const a = pts[0] as Pt;
+    const z = pts[pts.length - 1] as Pt;
+    const tip = pts.reduce((m, p) => ((p[0] - m[0]) * dir > 0 ? p : m), a);
+    const out = (tip[0] - end[0]) * dir;
+    if (out < -R * 0.2 || out > R * 0.35 || Math.abs(tip[1] - end[1]) > R * 0.25) continue;
+    const back = (p: Pt) => (tip[0] - p[0]) * dir;
+    // A small closed triangle on the end is a head too.
+    if (shaft > R * 0.7 && dist(a, z) < R * 0.12 && h > R * 0.08 && h < R * 0.6 && b.y0 < end[1] && b.y1 > end[1] && Math.max(...pts.map(back)) > h * 0.5) return [i];
+    const sides = [a, z].filter((p) => back(p) > R * 0.04 && back(p) > Math.abs(p[1] - tip[1]) * 0.3);
+    // Straight wings: a letter beside the line bends.
+    if (!sides.length || length(pts) > (dist(a, tip) + dist(tip, z)) * (shaft > R * 0.9 ? 1.3 : 1.15)) continue;
+    // One wing alone starts or ends at the tip; both ends open back only when the tip is between them.
+    if (sides.length === 1 && Math.min(dist(a, tip), dist(z, tip)) > R * 0.08) continue;
+    if (sides.length === 2 && (a[1] - tip[1]) * (z[1] - tip[1]) > 0) continue;
+    for (const p of sides) {
+      if (p[1] < tip[1] - R * 0.03) up = true;
+      if (p[1] > tip[1] + R * 0.03) down = true;
+    }
+    used.push(i);
+  }
+  return up && down ? used : null;
+}
+
+/** Whether a small stroke is the head, or one wing of it, on either end of a line of any slope. */
+export function isHead(line: number[], stroke: number[]): boolean {
+  const b = boundsOf([stroke]);
+  if (Math.hypot(b.x1 - b.x0, b.y1 - b.y0) > ROW_H * 0.9) return false;
+  const l = even(toPts(line), 4);
+  const pts = toPts(stroke);
+  return [l, [...l].reverse()].some((from) => {
+    const end = from[0] as Pt;
+    const inner = from[Math.min(from.length - 1, 6)] as Pt;
+    const d = dist(end, inner);
+    if (d < 1) return false;
+    const back = pts.map((p) => ((p[0] - end[0]) * (inner[0] - end[0]) + (p[1] - end[1]) * (inner[1] - end[1])) / d);
+    return Math.min(...pts.map((p) => dist(p, end))) < ROW_H * 0.22 && Math.min(...back) > -ROW_H * 0.22 && Math.max(...back) > ROW_H * 0.08;
+  });
+}
+
+/** The arrow a stroke is by itself, drawn or straightened, when it is level enough to be in a line. */
+function levelArrow(flat: number[]): string | null {
+  const b = boundsOf([flat]);
+  if (b.x1 - b.x0 < ROW_H * 0.6 || b.y1 - b.y0 > ROW_H * 0.8 || b.x1 - b.x0 < (b.y1 - b.y0) * 1.1) return null;
+  const s = shapeOf(flat);
+  if (s?.kind !== "arrow") return null;
+  const [from, to] = [s.pts[0] as Pt, s.pts[1] as Pt];
+  if (Math.abs(to[1] - from[1]) > Math.abs(to[0] - from[0]) * 0.35) return null;
+  return to[0] > from[0] ? "→" : "←";
+}
+
+const isLevel = (flat: number[]) => {
+  const b = boundsOf([flat]);
+  const w = b.x1 - b.x0;
+  const pts = toPts(flat);
+  return w > ROW_H * 0.4 && b.y1 - b.y0 < Math.max(ROW_H * 0.08, w * 0.25) && dist(pts[0] as Pt, pts[pts.length - 1] as Pt) > length(pts) * 0.88;
+};
+
+/** A line's strokes, in reading order, with the arrows and long dashes in it told from the writing. */
+export function runsOf(strokes: number[][]): Run[] {
+  const free = new Set(strokes.map((_, i) => i));
+  const arrows: { arrow: string; strokes: number[]; x: number }[] = [];
+  const found = (arrow: string, ids: number[]) => {
+    for (const i of ids) free.delete(i);
+    const b = boundsOf(ids.map((i) => strokes[i] ?? []));
+    arrows.push({ arrow, strokes: ids, x: (b.x0 + b.x1) / 2 });
+  };
+  // Two level lines, one under the other, with a head at an end: ⇒.
+  const level = strokes.map((s, i) => ({ i, b: boundsOf([s]) })).filter(({ i }) => strokes[i]?.length && isLevel(strokes[i] ?? []));
+  for (const { i, b } of level) {
+    for (const { i: j, b: c } of level) {
+      const w = Math.max(b.x1 - b.x0, c.x1 - c.x0);
+      const apart = (c.y0 + c.y1 - b.y0 - b.y1) / 2;
+      if (i === j || !free.has(i) || !free.has(j) || apart < ROW_H * 0.05 || apart > Math.min(ROW_H * 0.45, w * 0.6)) continue;
+      if (Math.min(b.x1, c.x1) - Math.max(b.x0, c.x0) < w * 0.7) continue;
+      const others = [...free].filter((k) => k !== i && k !== j);
+      const y = (b.y0 + b.y1 + c.y0 + c.y1) / 4;
+      const left = headAt([Math.min(b.x0, c.x0), y], -1, w, strokes, others);
+      const right = headAt([Math.max(b.x1, c.x1), y], 1, w, strokes, others);
+      // The head of ⇒ is around both lines; the corner of ≥ is above one of them.
+      const around = (ids: number[] | null) => {
+        const h = ids && boundsOf(ids.map((k) => strokes[k] ?? []));
+        return h && h.y0 < (b.y0 + b.y1) / 2 && h.y1 > (c.y0 + c.y1) / 2 ? ids : null;
+      };
+      const [l, t] = [around(left), around(right)];
+      if (l || t) found(l && t ? "⇔" : t ? "⇒" : "⇐", [i, j, ...new Set([...(l ?? []), ...(t ?? [])])]);
+    }
+  }
+  strokes.forEach((s, i) => {
+    if (!s.length || !free.has(i)) return;
+    const whole = levelArrow(s);
+    if (whole) return found(whole, [i]);
+    if (!isLevel(s)) return;
+    const pts = toPts(s).sort((p, q) => p[0] - q[0]);
+    const others = [...free].filter((j) => j !== i);
+    const b = boundsOf([s]);
+    const w = b.x1 - b.x0;
+    const left = headAt(pts[0] as Pt, -1, w, strokes, others);
+    const right = headAt(pts[pts.length - 1] as Pt, 1, w, strokes, others);
+    const head = new Set([...(left ?? []), ...(right ?? [])]);
+    // The bar of a t or of an E has a letter across it; the line of an arrow has nothing.
+    const crossed = others.some((j) => {
+      const o = boundsOf([strokes[j] ?? []]);
+      return !head.has(j) && o.y0 < b.y1 + 2 && o.y1 > b.y0 - 2 && Math.min(o.x1, b.x1) - Math.max(o.x0, b.x0) > Math.min(w * 0.2, (o.x1 - o.x0) * 0.6);
+    });
+    if (crossed) return;
+    if (left || right) found(left && right ? "↔" : right ? "→" : "←", [i, ...head]);
+    else if (w > ROW_H * DRAWN.size) found("—", [i]);
+  });
+  arrows.sort((a, b) => a.x - b.x);
+  const runs: Run[] = [];
+  const mid = (i: number) => {
+    const b = boundsOf([strokes[i] ?? []]);
+    return (b.x0 + b.x1) / 2;
+  };
+  arrows.forEach((a, n) => {
+    const from = arrows[n - 1]?.x ?? -Infinity;
+    const before = [...free].filter((i) => mid(i) > from && mid(i) <= a.x);
+    if (before.length) runs.push({ arrow: null, strokes: before });
+    runs.push({ arrow: a.arrow, strokes: a.strokes });
+  });
+  const rest = [...free].filter((i) => mid(i) > (arrows[arrows.length - 1]?.x ?? -Infinity));
+  if (rest.length) runs.push({ arrow: null, strokes: rest });
+  return runs;
+}

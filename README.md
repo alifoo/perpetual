@@ -22,7 +22,7 @@ Download and install: [INSTALL.md](INSTALL.md) or [tryperpetual.app](https://try
 - "Review with AI" (⌘⇧R) checks a note for mistakes and asks you questions about it.
 - Sync between computers through git and a private GitHub repository (Settings, Sync).
 - Handwriting (⌘⇧H): a page beside the note, or in its place, where you write with a mouse or pen tablet. Each line becomes text in the note as you write, underlined in blue, and the rest of the note is drawn on the page in one of three handwriting fonts. A small model made for Perpetual reads the pen's strokes on your computer, offline, in Portuguese and English. It prefers words you already use in your notes' names.
-- Drawings on the same page: boxes, arrows and sketches stay as drawings, which you can open and change again. Hold the pen still at the end of a line, arrow or shape to straighten it. If the page takes writing for a drawing, or the other way round, one click switches it.
+- Drawings on the same page: boxes, arrows and sketches stay as drawings, which you can open and change again. Hold the pen still at the end of a line, arrow or shape to straighten it. A circle, an underline or an arrow drawn over text stays with its word when the text moves, and an arrow between two words is written in the note as →. If the page takes writing for a drawing, or the other way round, one click switches it.
 
 ## Build from source
 

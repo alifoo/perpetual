@@ -290,17 +290,29 @@ function readLines(doc: string): { lines: Line[]; bodyStart: number } {
 /** What the person wrote by hand: where its text is in the note and where its strokes are. */
 export type Box = { id: string; from: number; to: number; row: number; x0: number; x1: number };
 
-/** A drawing in the layout: the row it was drawn on (null when the page never had it) and its size. */
-export type DrawBox = { row: number | null; rows: number; x0: number; x1: number };
+/** Rows and width something takes on the page. */
+export type Area = { row: number; rows: number; x0: number; x1: number };
+/**
+ * A drawing in the layout: how many rows below the text before it it starts (null when the page
+ * never had it), its size, and the area of each of its strokes, rows counted from its first.
+ */
+export type DrawBox = { gap: number | null; rows: number; x0: number; x1: number; parts: Area[] };
 
 export type Placed =
-  | { kind: "drawing"; line: number; row: number; rows: number; x: number; w: number; name: string; end: number }
+  | { kind: "drawing"; line: number; row: number; rows: number; x: number; w: number; name: string; end: number; gap: number }
   | { kind: "word"; line: number; row: number; x: number; w: number; size: number; chars: VChar[]; end: number }
   | { kind: "box"; line: number; row: number; x: number; w: number; id: string; end: number; dx: number; dy: number };
 
 export type Layout = { items: Placed[]; lines: { to: number; lastRow: number }[]; rows: number; bodyStart: number };
 
 const lastRowOf = (it: Placed) => (it.kind === "drawing" ? it.row + it.rows - 1 : it.row);
+
+/** What the page shows where a drawing's strokes are, or would be. */
+export const inTheWay = (items: Placed[], parts: Area[]) =>
+  items.filter((it) => parts.some((p) => lastRowOf(it) >= p.row && it.row < p.row + p.rows && it.x < p.x1 && it.x + it.w > p.x0));
+
+/** The last row with something on it, or -1. */
+const bottomOf = (items: Placed[]) => items.reduce((m, it) => Math.max(m, lastRowOf(it)), -1);
 
 export function layoutPage(doc: string, boxes: Box[], pen: Pen, drawings: Map<string, DrawBox>): Layout {
   const { lines, bodyStart } = readLines(doc);
@@ -318,11 +330,12 @@ export function layoutPage(doc: string, boxes: Box[], pen: Pen, drawings: Map<st
     const li = lineInfo.length;
     const d = line.embed ? drawings.get(line.embed) : undefined;
     if (d && line.embed) {
-      // Where it was drawn, even beside the text above it, unless something is written there.
-      const wanted = d.row ?? row;
-      const free = wanted >= row || !items.some((it) => lastRowOf(it) >= wanted && it.row < wanted + d.rows && it.x < d.x1 && it.x + it.w > d.x0);
-      const at = free ? wanted : row;
-      items.push({ kind: "drawing", line: li, row: at, rows: d.rows, x: d.x0, w: d.x1 - d.x0, name: line.embed, end: line.to });
+      // As far below the text before it as it was drawn, even beside it, or on the first row
+      // from there where it touches nothing.
+      const above = bottomOf(items);
+      let at = d.gap === null ? row : Math.max(0, above + d.gap);
+      while (at < row && inTheWay(items, d.parts.map((p) => ({ ...p, row: p.row + at }))).length) at++;
+      items.push({ kind: "drawing", line: li, row: at, rows: d.rows, x: d.x0, w: d.x1 - d.x0, name: line.embed, end: line.to, gap: at - above });
       lineInfo.push({ to: line.to, lastRow: at + d.rows - 1 });
       row = Math.max(row, at + d.rows);
       // The blank line the note needs after a drawing takes no row: writing right below it stays there.
@@ -417,12 +430,20 @@ export function insertionFor(layout: Layout, row: number, x: number): { at: numb
   return { at: line?.to ?? p.end, before: gap(line?.lastRow ?? p.row, row), after: "" };
 }
 
-/** Where a drawing made at (row, x) goes in the note: a paragraph of its own, after what is above it. */
-export function drawingInsertion(layout: Layout, doc: string, row: number, x: number): { at: number; before: string; after: string } {
+/**
+ * Where a drawing made on `rows` rows from `row` goes in the note: a paragraph of its own, after
+ * what is above it and beside it, so that nothing already there has to move.
+ */
+export function drawingInsertion(
+  layout: Layout,
+  doc: string,
+  d: { name: string; row: number; rows: number },
+): { at: number; before: string; after: string; line: number; gap: number } {
+  const items = layout.items.filter((it) => it.kind !== "drawing" || it.name !== d.name);
   let line = -1;
-  for (const it of layout.items) if (it.row < row || (it.row === row && it.x + it.w <= x)) line = Math.max(line, it.line);
+  for (const it of items) if (it.row < d.row + d.rows) line = Math.max(line, it.line);
   const at = layout.lines[line]?.to ?? layout.bodyStart;
   const rest = doc.slice(at);
   const after = !rest.trim() || rest.startsWith("\n\n") ? "" : rest.startsWith("\n") ? "\n" : "\n\n";
-  return { at, before: line < 0 ? "" : "\n\n", after };
+  return { at, before: line < 0 ? "" : "\n\n", after, line, gap: d.row - bottomOf(items.filter((it) => it.line <= line)) };
 }

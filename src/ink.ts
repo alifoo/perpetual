@@ -9,6 +9,7 @@ import {
   INK,
   type Layout,
   PAGE_W,
+  type Placed,
   ROW_H,
   STRIDE,
   TOP,
@@ -19,12 +20,13 @@ import {
   drawingInsertion,
   embedLines,
   insertionFor,
+  inTheWay,
   layoutPage,
   loadFonts,
 } from "./inkWrite";
 import { showMenu } from "./ui";
 import { openTeach } from "./inkTeach";
-import { boundsOf, looksDrawn, near, shapeOf, strokeOf, surrounded } from "./inkDraw";
+import { type Bounds, boundsOf, isHead, looksDrawn, near, rowsOf, runsOf, shapeOf, strokeOf, surrounded } from "./inkDraw";
 import { type Drawing, type DrawingFiles, Drawings, type DrawnStroke } from "./inkDrawings";
 import { brush, finishStroke, PenPath, setBrush, speedPressure, Stabilizer } from "./brush";
 
@@ -46,7 +48,9 @@ import { brush, finishStroke, PenPath, setBrush, speedPressure, Stabilizer } fro
  * The strokes are kept with the text they became: what the page learns the handwriting from.
  *
  * What is drawn and not written (inkDraw.ts tells them apart by shape) goes to a drawing: an SVG
- * file beside the note, embedded where it was drawn (inkDrawings.ts). Holding the pen still at the
+ * file beside the note, embedded where it was drawn (inkDrawings.ts). Two kinds of line stay with
+ * the text: an arrow in a line of writing is read as "→", and what is drawn over text, such as a
+ * circle around a word, stays on that word and moves with it. Holding the pen still at the
  * end of a line, an arrow or a shape straightens it. The bar offers to switch the last thing made
  * between text and drawing, for when the page took it for the other.
  */
@@ -76,9 +80,14 @@ type Seg = {
   to?: number;
   detached?: boolean;
   words?: { x0: number; x1: number }[] | null;
+  /**
+   * Set when the strokes are not text but lie on typed text: the word's left on the page. `text`
+   * is then the word, which the strokes follow.
+   */
+  on?: number;
 };
-/** `drawings` has the row each drawing of the note was drawn on, by file name. */
-type InkNote = { strokes: Stroke[]; segs: Seg[]; drawings?: Record<string, number> };
+/** `gaps`: for each drawing of the note, by file name, how many rows below the text before it it starts. */
+type InkNote = { strokes: Stroke[]; segs: Seg[]; gaps?: Record<string, number> };
 type Store = { version: 2; notes: Record<string, InkNote> };
 
 let store: Store = { version: 2, notes: {} };
@@ -127,6 +136,8 @@ export function captureInk(rel: string, state: EditorState) {
   const ranges = new Map(inkRanges(state).map((r) => [r.id, r]));
   for (const s of n.segs) {
     const r = ranges.get(s.id);
+    // The word a mark lies on may have been corrected: the mark stays on it.
+    if (r && s.on !== undefined) s.text = state.doc.sliceString(r.from, r.to);
     if (r && state.doc.sliceString(r.from, r.to) === s.text) {
       s.from = r.from;
       s.to = r.to;
@@ -153,13 +164,13 @@ export function inkMarksFor(rel: string, state: EditorState): TransactionSpec | 
       s.detached = true;
       continue;
     }
-    effects.push(inkEffects.set.of({ id: s.id, from, to: from + s.text.length }));
+    effects.push(inkEffects.set.of({ id: s.id, from, to: from + s.text.length, own: s.on !== undefined }));
   }
   return effects.length ? { effects } : null;
 }
 
 /** The handwritten stretches still as written, for underlining the reading view. */
-export const inkTexts = (rel: string) => (store.notes[rel]?.segs ?? []).filter((s) => !s.detached && s.text.length >= 2).map((s) => s.text);
+export const inkTexts = (rel: string) => (store.notes[rel]?.segs ?? []).filter((s) => !s.detached && s.on === undefined && s.text.length >= 2).map((s) => s.text);
 
 /** Underlines the handwritten stretches in rendered HTML (reading view). */
 export function markInkInHtml(root: HTMLElement, texts: string[]) {
@@ -481,7 +492,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   let shown = new Map<string, Drawing>();
   const drawings = new Drawings(
     host.drawings,
-    (note.drawings ??= {}),
+    (note.gaps ??= {}),
     () => schedule(),
     (e) => say(String(e)),
   );
@@ -490,10 +501,16 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     return new Map(
       [...shown.values()].map((d) => {
         const { x0, x1 } = boundsOf(d.strokes.map((s) => s.pts));
-        return [d.name, { row: drawings.placed(d.name) ? d.row : null, rows: d.rows, x0, x1 }] as const;
+        const parts = areasOf(d.strokes).map((p) => ({ ...p, row: p.row - d.row }));
+        return [d.name, { gap: drawings.gap(d.name), rows: d.rows, x0, x1, parts }] as const;
       }),
     );
   };
+  const areasOf = (strokes: { pts: number[] }[]) =>
+    strokes.map(({ pts }) => {
+      const b = boundsOf([pts]);
+      return { ...rowsOf(b), x0: b.x0, x1: b.x1 };
+    });
   const layoutNow = (state: EditorState) => {
     const doc = state.doc.toString();
     return layoutPage(doc, boxesFor(state).boxes, currentPen(), drawBoxes(doc));
@@ -505,6 +522,10 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     const live = new Set<string>();
     for (const seg of note.segs) {
       if (seg.detached) continue;
+      if (seg.on !== undefined) {
+        if (ranges.some((x) => x.id === seg.id)) live.add(seg.id);
+        continue;
+      }
       if (!seg.text) {
         live.add(seg.id);
         continue;
@@ -514,7 +535,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       let x0 = Infinity;
       let x1 = -Infinity;
       for (const s of note.strokes)
-        if (s.seg === seg.id) {
+        if (s.seg === seg.id && !s.mark) {
           const [a, b] = spanX(s.pts);
           x0 = Math.min(x0, a);
           x1 = Math.max(x1, b);
@@ -552,10 +573,20 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     let moved = false;
     for (const it of layout.items) {
       const d = it.kind === "drawing" ? shown.get(it.name) : undefined;
-      if (d && (it.row !== d.row || !drawings.placed(d.name))) {
-        drawings.move(d, it.row);
-        moved = true;
-      }
+      if (!d || it.kind !== "drawing" || (it.row === d.row && it.gap === drawings.gap(d.name))) continue;
+      drawings.move(d, it.row);
+      drawings.setGap(d.name, it.gap);
+      moved = true;
+    }
+    for (const r of inkRanges(state)) {
+      const seg = note.segs.find((s) => s.id === r.id);
+      if (seg?.on === undefined) continue;
+      const word = layout.items.find((it) => it.kind === "word" && it.chars.some((c) => c.off >= r.from && c.off < r.to));
+      if (!word || (word.row === seg.row && Math.abs(word.x - seg.on) < 0.5)) continue;
+      const dx = word.x - seg.on;
+      seg.on = word.x;
+      moveSeg(seg.id, dx, (word.row - seg.row) * ROW_H);
+      moved = true;
     }
     for (const it of layout.items)
       if (it.kind === "box" && (it.dx || it.dy)) {
@@ -723,14 +754,23 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       return;
     }
     say(warmDone ? "Reading..." : LOADING);
-    const read: Promise<{ r: Reading; ox: number; scale: number } | null> =
-      ENGINE === "own"
-        ? invoke<Reading>("ink_read", { strokes: strokes.map((s) => s.pen ?? s.pts), baseline: baselineOf(seg.row), rowH: ROW_H, words: host.words() }).then((r) => ({ r, ox: 0, scale: 1 }))
-        : (() => {
-            const image = renderForReading(strokes);
-            if (!image) return Promise.resolve(null);
-            return invoke<Reading>("ink_recognize", { pngBase64: image.png, languages, words: host.words() }).then((r) => ({ r, ox: image.ox, scale: READ_SCALE }));
-          })();
+    const readRun = (some: Stroke[]): Promise<{ r: Reading; ox: number; scale: number } | null> => {
+      if (ENGINE === "own")
+        return invoke<Reading>("ink_read", { strokes: some.map((s) => s.pen ?? s.pts), baseline: baselineOf(seg.row), rowH: ROW_H, words: host.words() }).then((r) => ({ r, ox: 0, scale: 1 }));
+      const image = renderForReading(some);
+      if (!image) return Promise.resolve(null);
+      return invoke<Reading>("ink_recognize", { pngBase64: image.png, languages, words: host.words() }).then((r) => ({ r, ox: image.ox, scale: READ_SCALE }));
+    };
+    // The arrows of the line are read here, and the writing between them by the model.
+    const runs = runsOf(strokes.map((s) => s.pen ?? s.pts));
+    const arrows = runs.some((r) => r.arrow);
+    const read = arrows
+      ? Promise.all(runs.map((run) => run.arrow ?? readRun(run.strokes.flatMap((i) => strokes[i] ?? [])).then((got) => got?.r.text.trim() ?? ""))).then((parts) => ({
+          r: { text: parts.filter(Boolean).join(" "), chars: [] },
+          ox: 0,
+          scale: 1,
+        }))
+      : readRun(strokes);
     void warmUp()
       .then(() => read)
       .then(
@@ -740,7 +780,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
           if (clean || !strokes.length) place(seg, clean);
           seg.words = clean ? wordBoxes(got.r, got.ox, got.scale) : null;
           say(clean ? `“${clean}”` : "");
-          if (clean) learnSoon(seg);
+          // Which stroke is which letter is only known when the whole line was read at once.
+          if (clean && !arrows) learnSoon(seg);
           if (clean && using === "pen") offer("Keep as a drawing", () => toDrawing(seg));
         },
         (e) => say(String(e)),
@@ -806,7 +847,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   function segFor(row: number): Seg {
     const state = host.state();
     const ranges = state ? inkRanges(state) : [];
-    const current = [...note.segs].reverse().find((s) => s.row === row && !s.detached);
+    const current = [...note.segs].reverse().find((s) => s.row === row && !s.detached && s.on === undefined);
     if (current) {
       const r = ranges.find((x) => x.id === current.id);
       const intact = !current.text || (r && state?.doc.sliceString(r.from, r.to) === current.text);
@@ -885,6 +926,148 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     return null;
   }
 
+  const strokesOf = (id: string) => note.strokes.filter((s) => s.seg === id && !s.mark).map((s) => s.pts);
+
+  /** Whether lines close around a handwritten stretch. */
+  function encloses(lines: number[][], id: string): boolean {
+    const own = strokesOf(id);
+    const inside = own.filter((pts) => {
+      const b = boundsOf([pts]);
+      return surrounded((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, lines);
+    });
+    return own.length > 0 && inside.length >= own.length * 0.8;
+  }
+
+  function arrowMeets(seg: Seg, b: Bounds): boolean {
+    if (!/[→←↔⇒⇐⇔—]/.test(seg.text) || seg.text.split(/[\s→←↔⇒⇐⇔—]+/).filter(Boolean).length > 3) return false;
+    const own = strokesOf(seg.id);
+    return runsOf(own).some((run) => run.arrow && near(boundsOf(run.strokes.map((i) => own[i] ?? [])), b, ROW_H * 0.4));
+  }
+
+  /** An arrow drawn in a line of writing: a character of that line, not a drawing. */
+  function inLine(pts: number[]): boolean {
+    const b = boundsOf([pts]);
+    if (b.x1 - b.x0 > ROW_H * 5 || !runsOf([pts])[0]?.arrow) return false;
+    const row = rowFor(pts);
+    const beside = (x0: number, x1: number) => x0 < b.x1 + ROW_H * 3 && x1 > b.x0 - ROW_H * 3;
+    if (layout?.items.some((it) => it.kind !== "drawing" && it.row === row && beside(it.x, it.x + it.w))) return true;
+    // Writing the page has not read yet.
+    return note.segs.some((seg) => {
+      if (seg.row !== row || seg.on !== undefined || !visible.has(seg.id)) return false;
+      const own = strokesOf(seg.id);
+      if (!own.length) return false;
+      const t = boundsOf(own);
+      return beside(t.x0, t.x1);
+    });
+  }
+
+  /** The second of two level lines, one by the other: the lines of ⇒, not an underline. */
+  function secondLine(pts: number[]): boolean {
+    const last = note.strokes[note.strokes.length - 1];
+    if (!last || last.mark || startedAt - (last.at ?? 0) > 4000) return false;
+    const a = boundsOf([last.pts]);
+    const b = boundsOf([pts]);
+    const apart = Math.abs(a.y0 + a.y1 - b.y0 - b.y1) / 2;
+    const both = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+    return apart < ROW_H * 0.45 && both > Math.max(a.x1 - a.x0, b.x1 - b.x0) * 0.7 && [last.pts, pts].every((p) => runsOf([p])[0]?.arrow === "—");
+  }
+
+  /** Whether all there is in a drawing is one arrow that would fit in a line of text. */
+  function onlyAnArrow(d: Drawing): boolean {
+    const pts = d.strokes.map((s) => s.pts);
+    const b = boundsOf(pts);
+    const runs = runsOf(pts);
+    return d.rows === 1 && b.x1 - b.x0 < ROW_H * 5 && runs.length === 1 && /[→←↔⇒⇐⇔]/.test(runs[0]?.arrow ?? "");
+  }
+
+  // ---------- Marks on text ----------
+
+  /** The mark made last, to keep the head of an arrow with it. */
+  let lastMark: { seg: string; pts: number[]; at: number } | null = null;
+
+  type Written = Extract<Placed, { kind: "word" | "box" }>;
+  const written = (it: Placed): it is Written => it.kind !== "drawing";
+
+  /** The words a stroke runs over, under or through, and whether it does so for most of its length. */
+  function textUnder(pts: number[], drawn: boolean): { it: Written; along: boolean } | null {
+    const state = host.state();
+    if (!state) return null;
+    const items = layoutNow(state).items.filter(written);
+    const b = boundsOf([pts]);
+    const on = (it: Written, x: number, y: number) => {
+      const size = it.kind === "word" ? it.size : 1;
+      const base = baselineOf(it.row);
+      return x > it.x - 6 && x < it.x + it.w + 6 && y > base - 26 * size && y < base + 14 * size;
+    };
+    if (!drawn) {
+      // A small mark on a typed word: a tick, a ring around a letter, a line through a short word.
+      const it = items.find((w) => w.kind === "word" && on(w, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
+      return it ? { it, along: true } : null;
+    }
+    const n = pts.length / STRIDE;
+    let over = 0;
+    for (let i = 0; i < pts.length; i += STRIDE) if (items.some((it) => on(it, pts[i] ?? 0, pts[i + 1] ?? 0))) over++;
+    const along = over > n * 0.5;
+    const near = items.filter((it) => it.x < b.x1 + 6 && it.x + it.w > b.x0 - 6);
+    const way = along ? near : inTheWay(near, areasOf([{ pts }])).filter(written);
+    // Handwriting it closes around goes into the drawing with it.
+    const left = way.filter((it) => !(it.kind === "box" && encloses([pts], it.id)));
+    const away = (it: Written) => {
+      const x = it.x + it.w / 2;
+      const y = baselineOf(it.row) - 8;
+      if (surrounded(x, y, [pts])) return 0;
+      let d = Infinity;
+      for (let i = 0; i < pts.length; i += STRIDE) {
+        const px = pts[i] ?? 0;
+        d = Math.min(d, Math.hypot(px - Math.max(it.x, Math.min(it.x + it.w, px)), (pts[i + 1] ?? 0) - y));
+      }
+      return d;
+    };
+    const it = left.map((w) => ({ w, d: away(w) })).sort((p, q) => p.d - q.d)[0]?.w;
+    return it ? { it, along } : null;
+  }
+
+  /** Leaves a stroke on the text it was drawn on, which it follows from now on. */
+  function markOn(stroke: DrawnStroke, it: Written) {
+    const state = host.state();
+    let seg = it.kind === "box" ? note.segs.find((s) => s.id === it.id) : note.segs.find((s) => s.on !== undefined && visible.has(s.id) && s.row === it.row && Math.abs(s.on - it.x) < 0.5);
+    if (!seg && state && it.kind === "word") {
+      const from = it.chars[0]?.off ?? 0;
+      const to = it.end;
+      seg = { id: newId(), row: it.row, text: state.doc.sliceString(from, to), on: it.x };
+      note.segs.push(seg);
+      host.apply({ effects: inkEffects.set.of({ id: seg.id, from, to, own: true }) });
+    }
+    if (seg) mark(stroke, seg);
+  }
+
+  function mark(stroke: DrawnStroke, seg: Seg) {
+    note.strokes.push({ ...stroke, seg: seg.id, row: seg.row, mark: true });
+    visible.add(seg.id);
+    lastMark = { seg: seg.id, pts: stroke.pts, at: Date.now() };
+    persist();
+    redraw();
+    if (using !== "pen") return;
+    say("Kept on the text");
+    offer("Make it a drawing", () => {
+      const own = note.strokes.filter((s) => s.id === stroke.id);
+      if (!own.length) return;
+      note.strokes = note.strokes.filter((s) => s.id !== stroke.id);
+      dropEmptyMarks();
+      draw("new", [stroke]);
+    });
+  }
+
+  /** Forgets the typed words nothing is drawn on any more. */
+  function dropEmptyMarks() {
+    for (const seg of note.segs) {
+      if (seg.on === undefined || seg.detached || note.strokes.some((s) => s.seg === seg.id)) continue;
+      seg.detached = true;
+      visible.delete(seg.id);
+      host.apply({ effects: inkEffects.drop.of(seg.id) });
+    }
+  }
+
   /** Puts strokes in a drawing, a new one when there is none yet, embedded in the note where they are. */
   function draw(into: Drawing | "new", strokes: DrawnStroke[]) {
     const state = host.state();
@@ -894,29 +1077,55 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       const doc = state.doc.toString();
       const fresh = layoutNow(state);
       d = drawings.create(strokes);
-      const ins = drawingInsertion(fresh, doc, d.row, boundsOf(strokes.map((s) => s.pts)).x0);
+      const ins = drawingInsertion(fresh, doc, d);
+      drawings.setGap(d.name, ins.gap);
       host.apply({ changes: { from: ins.at, insert: `${ins.before}![[${d.name}]]${ins.after}` } });
       shown.set(d.name, d);
     } else {
       d = into;
+      const fresh = layoutNow(state);
       drawings.add(d, strokes);
+      settle(d, fresh, state);
     }
     lastDrawn = Date.now();
-    // Words it now closes around, written before their box was drawn, are part of it.
     const lines = d.strokes.map((s) => s.pts);
+    const added = boundsOf(strokes.map((s) => s.pts));
     for (const seg of note.segs) {
-      if (!visible.has(seg.id) || seg.row < d.row || seg.row >= d.row + d.rows) continue;
-      const own = note.strokes.filter((s) => s.seg === seg.id).map((s) => s.pts);
-      const inside = own.filter((pts) => {
-        const b = boundsOf([pts]);
-        return surrounded((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, lines);
-      });
-      if (own.length && inside.length >= own.length * 0.8) drawings.add(d, takeText(seg));
+      if (!visible.has(seg.id) || seg.on !== undefined) continue;
+      // Words it now closes around, written before their box was drawn, are part of it. So is a
+      // short label whose arrow now points to it.
+      if (encloses(lines, seg.id) || arrowMeets(seg, added)) drawings.add(d, takeText(seg));
     }
     persist();
     if (d.row + d.rows + 4 >= rows) fit();
     redraw();
     schedule();
+  }
+
+  /**
+   * A drawing that grew beside the lines after it, without touching them, goes after them in the
+   * note: before them it would push them down.
+   */
+  function settle(d: Drawing, before: Layout, state: EditorState) {
+    const doc = state.doc.toString();
+    const own = before.items.find((it) => it.kind === "drawing" && it.name === d.name);
+    const ins = drawingInsertion(before, doc, d);
+    if (!own || ins.line <= own.line) return;
+    if (inTheWay(before.items.filter((it) => it !== own), areasOf(d.strokes)).length) return;
+    const line = embedLines(doc).find((l) => l.name === d.name);
+    if (!line) return;
+    const cut = lineCut(doc, line);
+    drawings.setGap(d.name, ins.gap);
+    host.apply({ changes: [{ ...cut, insert: "" }, { from: ins.at, insert: `${ins.before}![[${d.name}]]${ins.after}` }] });
+  }
+
+  /** A drawing's line with the blank line before it, or after it when it is the first. */
+  function lineCut(doc: string, line: { from: number; to: number }): { from: number; to: number } {
+    const before = doc.slice(0, line.from);
+    if (before.endsWith("\n\n")) return { from: line.from - 2, to: line.to };
+    if (before.endsWith("\n") && before.trim()) return { from: line.from - 1, to: line.to };
+    const breaks = /^\n{0,2}/.exec(doc.slice(line.to))?.[0].length ?? 0;
+    return { from: line.from, to: line.to + breaks };
   }
 
   /** Takes a stretch off the page and out of the note, and returns its strokes. */
@@ -947,7 +1156,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       const strokes = drawings.take(d, set);
       if (!d.strokes.length) dropDrawing(d);
       last = null;
-      for (const s of strokes) write(s, looksDrawn(s.pen ?? s.pts));
+      const inArrow = new Set(runsOf(strokes.map((s) => s.pts)).flatMap((run) => (run.arrow ? run.strokes : [])));
+      strokes.forEach((s, i) => write(s, !inArrow.has(i) && looksDrawn(s.pen ?? s.pts)));
     }
     persist();
     redraw();
@@ -959,11 +1169,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     const state = host.state();
     const doc = state?.doc.toString() ?? "";
     const line = embedLines(doc).find((l) => l.name === d.name);
-    if (line) {
-      const before = doc.slice(0, line.from);
-      const from = line.from - (before.endsWith("\n\n") ? 2 : before.endsWith("\n") ? 1 : 0);
-      host.apply({ changes: { from, to: line.to, insert: "" } });
-    }
+    if (line) host.apply({ changes: { ...lineCut(doc, line), insert: "" } });
     drawings.drop(d);
   }
 
@@ -971,17 +1177,48 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   function addStroke(pts: number[], path: number[], shape = false) {
     const stroke: DrawnStroke = { id: newId(), at: startedAt, pts, pen: path };
     const drawn = shape || using === "draw" || looksDrawn(path.length ? path : pts);
+    if (drawn && using === "pen" && secondLine(pts)) {
+      write(stroke, false);
+      return;
+    }
     const marked = drawn && !shape && using === "pen" ? marksText(pts) : null;
     if (marked) {
-      note.strokes.push({ ...stroke, seg: marked.id, row: marked.row, mark: true });
-      persist();
-      redraw();
+      mark(stroke, marked);
+      return;
+    }
+    const before = lastMark && Date.now() - lastMark.at < 2500 && isHead(lastMark.pts, pts) ? note.segs.find((s) => s.id === lastMark?.seg) : undefined;
+    if (before && visible.has(before.id)) {
+      const line = lastMark?.pts ?? pts;
+      mark(stroke, before);
+      // The other wing of the head goes by the same line.
+      if (lastMark) lastMark.pts = line;
+      return;
+    }
+    const under = textUnder(pts, drawn);
+    if (under?.along) {
+      markOn(stroke, under.it);
       return;
     }
     const into = drawingFor(pts, drawn);
-    if (!into) {
+    if (!into || (into === "new" && using === "pen" && inLine(pts))) {
       write(stroke, false);
       return;
+    }
+    // As a drawing it would have to move out of the way of the text it was drawn around.
+    if (into === "new" && under) {
+      markOn(stroke, under.it);
+      return;
+    }
+    // An arrow with nothing beside it was taken for a drawing; writing after it makes it the
+    // start of a line.
+    if (into !== "new" && !drawn && using === "pen" && onlyAnArrow(into)) {
+      const a = boundsOf(into.strokes.map((s) => s.pts));
+      const b = boundsOf([pts]);
+      if ((b.x0 > a.x1 - ROW_H * 0.1 || b.x1 < a.x0 + ROW_H * 0.1) && Math.abs(a.y0 + a.y1 - b.y0 - b.y1) < ROW_H * 1.4) {
+        toText(into.strokes.map((s) => s.id));
+        write(stroke, false);
+        return;
+      }
     }
     const strokes = [stroke];
     draw(into, strokes);
@@ -1016,9 +1253,10 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     note.strokes = note.strokes.filter((s) => !ids.has(s.id));
     redraw();
     persist();
+    dropEmptyMarks();
     for (const id of touched) {
       const seg = note.segs.find((s) => s.id === id);
-      if (seg) soon(seg);
+      if (seg && seg.on === undefined) soon(seg);
     }
   }
 
@@ -1145,7 +1383,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     const pts = current;
     current = null;
     if (straight) {
-      addStroke(pts, pts, true);
+      // Two lists, because moving a stroke moves both.
+      addStroke(pts, [...pts], true);
       return;
     }
     const t = pts[pts.length - 1] ?? 0;
