@@ -386,6 +386,21 @@ async fn ai_claude(app: tauri::AppHandle, req: ClaudeRequest) -> Result<serde_js
     serde_json::from_str(text).map_err(|_| format!("Claude Code did not answer in JSON: {}", &text[..text.len().min(200)]))
 }
 
+/// The page leaves room for the clock and the bottom bar by itself. Without this the iPhone leaves
+/// it too, and the page ends before the screen does.
+#[cfg(target_os = "ios")]
+fn whole_screen(app: &tauri::App) -> tauri::Result<()> {
+    use objc2::{msg_send, runtime::AnyObject};
+    use tauri::Manager;
+    const NEVER: isize = 2;
+    let Some(window) = app.get_webview_window("main") else { return Ok(()) };
+    window.with_webview(|view| unsafe {
+        let view = view.inner() as *mut AnyObject;
+        let scroll: *mut AnyObject = msg_send![view, scrollView];
+        let _: () = msg_send![scroll, setContentInsetAdjustmentBehavior: NEVER];
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -400,6 +415,8 @@ pub fn run() {
             }
             #[cfg(target_os = "android")]
             app.handle().plugin(update::plugin())?;
+            #[cfg(target_os = "ios")]
+            whole_screen(app)?;
             #[cfg(desktop)]
             if let Some(file) = std::env::args().find_map(|a| a.strip_prefix("--read=").map(PathBuf::from)) {
                 let read = htr::read_rows(app.handle(), &file);

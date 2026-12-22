@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import { icon } from "./icons";
 import { fingersOn, fingerWrites } from "./inkTouch";
-import { keys } from "./keys";
+import { isIos, keys } from "./keys";
 import { lateSave, onSaveAll } from "./saves";
 import { inkEffects, inkRanges } from "./editor";
 import { forgetHand, handFont, handStats, learnLine, loadHand, onHandChange, setHandFont } from "./hand";
@@ -37,7 +37,7 @@ import { noteNames, teachWords } from "./ownWords";
 import { openTeach } from "./inkTeach";
 import { type Bounds, boundsOf, isHead, looksDrawn, near, rowsOf, runsOf, shapeOf, strokeOf, surrounded } from "./inkDraw";
 import { type Drawing, type DrawingFiles, Drawings, type DrawnStroke } from "./inkDrawings";
-import { brush, finishStroke, PenPath, setBrush, speedPressure, Stabilizer } from "./brush";
+import { brush, finishStroke, PenPath, setBrush, speedPressure, Stabilizer, unstep } from "./brush";
 
 /**
  * The ink page: a white ruled sheet to write on with a mouse or a pen tablet, beside the note
@@ -1573,7 +1573,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     const t = pts[pts.length - 1] ?? 0;
     const p = pts[pts.length - 2] ?? 0.5;
     for (const [x, y] of stab.flush()) pts.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, p, t);
-    addStroke(finishStroke(pts, pen), path.pts);
+    addStroke(finishStroke(pts, pen), isIos ? unstep(path.pts, 1 / k) : path.pts);
   };
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);

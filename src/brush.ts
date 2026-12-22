@@ -47,6 +47,22 @@ export class PenPath {
   }
 }
 
+/**
+ * An iPhone tells where a finger is in whole pixels, so a slow curve arrives as a staircase, which
+ * reads as other letters. This halves the steps between points a pixel or so apart and leaves the
+ * ones further apart, which a quick finger makes, as they are. `pixel` is one pixel in page units.
+ */
+export function unstep(pts: number[], pixel: number): number[] {
+  const out = [...pts];
+  const at = (i: number) => pts[i] ?? 0;
+  const far = (i: number) => Math.hypot(at(i) - at(i - STRIDE), at(i + 1) - at(i - STRIDE + 1)) / pixel;
+  for (let i = STRIDE; i + STRIDE < pts.length; i += STRIDE) {
+    const w = Math.max(0, Math.min(1, 2.2 - Math.max(far(i), far(i + STRIDE)))) / 2;
+    for (const c of [i, i + 1]) out[c] = Math.round((at(c) + ((at(c - STRIDE) + at(c + STRIDE)) / 2 - at(c)) * w) * 10) / 10;
+  }
+  return out;
+}
+
 /** The real-time stabilizer of one stroke. Strength 0 passes the pen through untouched. */
 export class Stabilizer {
   private recent: [number, number][] = [];

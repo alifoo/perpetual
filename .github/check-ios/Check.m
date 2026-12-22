@@ -65,7 +65,8 @@ static const CGFloat PAGE_W = 820, ROW_H = 56;
 - (XCUIElement *)find:(NSString *)name {
   NSPredicate *named = [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", name];
   for (XCUIElement *e in [[self.app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:named].allElementsBoundByIndex)
-    if (e.hittable) return e;
+    // Something not laid out yet has no place on the screen, and asking whether it can be touched ends the check.
+    if (!CGRectIsEmpty(e.frame) && CGRectIntersectsRect(e.frame, self.app.frame) && e.hittable) return e;
   return nil;
 }
 
@@ -192,6 +193,22 @@ static const CGFloat PAGE_W = 820, ROW_H = 56;
   [NSThread sleepForTimeInterval:2];
   [self picture:@"10-again"];
   [self check:before.length && [before isEqualToString:[self note:@"Untitled.md"]] what:@"the note the same"];
+}
+
+/// Not a check: says how exactly this iPhone tells a page where a finger is.
+- (void)testWhere {
+  XCUIApplication *host = [[XCUIApplication alloc] init];
+  [host launch];
+  [host.webViews.firstMatch waitForExistenceWithTimeout:20];
+  [NSThread sleepForTimeInterval:2];
+  XCPointerEventPath *path = [[NSClassFromString(@"XCPointerEventPath") alloc] initForTouchAtPoint:CGPointMake(100.3, 300.3) offset:0];
+  for (int i = 1; i < 12; i++) [path moveToPoint:CGPointMake(100.3 + i * 3.37, 300.3 + i * 2.21) atOffset:i * 0.05];
+  [path liftUpAtOffset:0.6];
+  XCSynthesizedEventRecord *record = [[NSClassFromString(@"XCSynthesizedEventRecord") alloc] initWithName:@"stroke" interfaceOrientation:UIInterfaceOrientationPortrait];
+  [record addPointerEventPath:path];
+  [record synthesizeWithError:nil];
+  [NSThread sleepForTimeInterval:1];
+  for (XCUIElement *e in host.webViews.firstMatch.staticTexts.allElementsBoundByIndex) NSLog(@"WHERE %@", e.label);
 }
 
 @end
