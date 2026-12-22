@@ -20,6 +20,8 @@ import {
   drawWord,
   drawingInsertion,
   embedLines,
+  gapUnder,
+  heldGaps,
   insertionFor,
   inTheWay,
   itemContinued,
@@ -964,14 +966,21 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
    * under a drawing is still text.
    */
   function drawingFor(pts: number[], drawn: boolean): Drawing | "new" | null {
+    return drawingsAt(pts, drawn)[0] ?? (drawn ? "new" : null);
+  }
+
+  /** Every drawing a stroke comes near or shares rows with: an arrow from one to another meets both. */
+  function drawingsAt(pts: number[], drawn: boolean): Drawing[] {
     const b = boundsOf([pts]);
     const row = rowOf(pts);
     const pad = drawn ? ROW_H * 0.9 : Date.now() - lastDrawn < 2000 ? ROW_H * 0.35 : 0;
     // The row being written stays a row of text, even beside a drawing.
     const writing = !drawn && last?.row === row && Date.now() - last.at < 4000;
-    for (const d of shown.values())
-      if (near(b, boundsOf(d.strokes.map((s) => s.pts)), pad) || (!writing && row >= d.row && row < d.row + d.rows)) return d;
-    return drawn ? "new" : null;
+    return [...shown.values()].filter((d) => {
+      const own = boundsOf(d.strokes.map((s) => s.pts));
+      const shared = Math.min(b.y1, own.y1) - Math.max(b.y0, own.y0);
+      return near(b, own, pad) || (!writing && row >= d.row && row < d.row + d.rows) || (drawn && shared > Math.min(b.y1 - b.y0, own.y1 - own.y0) * 0.25);
+    });
   }
 
   /** A nearly level line over or under what is written on its row: an underline, not a drawing. */
@@ -1132,8 +1141,11 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     }
   }
 
-  /** Puts strokes in a drawing, a new one when there is none yet, embedded in the note where they are. */
-  function draw(into: Drawing | "new", strokes: DrawnStroke[]) {
+  /**
+   * Puts strokes in a drawing, a new one when there is none yet, embedded in the note where they
+   * are. The drawings in `joined`, which the strokes now connect to it, become part of it.
+   */
+  function draw(into: Drawing | "new", strokes: DrawnStroke[], joined: Drawing[] = []) {
     const state = host.state();
     if (!state || !strokes.length) return;
     let d: Drawing;
@@ -1142,14 +1154,19 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       const fresh = layoutNow(state);
       d = drawings.create(strokes);
       const ins = drawingInsertion(fresh, doc, d);
+      hold(heldGaps(fresh.items, { ...d, line: ins.line + 0.5 }));
       drawings.setGap(d.name, ins.gap);
       host.apply({ changes: { from: ins.at, insert: `${ins.before}![[${d.name}]]${ins.after}` } });
       shown.set(d.name, d);
     } else {
       d = into;
       const fresh = layoutNow(state);
+      for (const o of joined) {
+        drawings.join(d, o);
+        shown.delete(o.name);
+      }
       drawings.add(d, strokes);
-      settle(d, fresh, state);
+      settle(d, fresh, state, joined);
     }
     lastDrawn = Date.now();
     const lines = d.strokes.map((s) => s.pts);
@@ -1166,21 +1183,35 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     schedule();
   }
 
+  const hold = (gaps: Map<string, number>) => {
+    for (const [name, gap] of gaps) drawings.setGap(name, gap);
+  };
+
   /**
-   * A drawing that grew beside the lines after it, without touching them, goes after them in the
-   * note: before them it would push them down.
+   * The note after a drawing grew, and took in the ones in `joined`. Beside the lines after it,
+   * without touching them, it goes after them in the note: before them it would push them down.
    */
-  function settle(d: Drawing, before: Layout, state: EditorState) {
+  function settle(d: Drawing, before: Layout, state: EditorState, joined: Drawing[]) {
     const doc = state.doc.toString();
     const own = before.items.find((it) => it.kind === "drawing" && it.name === d.name);
-    const ins = drawingInsertion(before, doc, d);
-    if (!own || ins.line <= own.line) return;
-    if (inTheWay(before.items.filter((it) => it !== own), areasOf(d.strokes)).length) return;
-    const line = embedLines(doc).find((l) => l.name === d.name);
-    if (!line) return;
-    const cut = lineCut(doc, line);
-    drawings.setGap(d.name, ins.gap);
-    host.apply({ changes: [{ ...cut, insert: "" }, { from: ins.at, insert: `${ins.before}![[${d.name}]]${ins.after}` }] });
+    if (!own) return;
+    const gone = joined.map((o) => o.name);
+    const rest = before.items.filter((it) => it.kind !== "drawing" || (it !== own && !gone.includes(it.name)));
+    const embeds = embedLines(doc);
+    const changes: { from: number; to?: number; insert: string }[] = embeds.filter((l) => gone.includes(l.name)).map((l) => ({ ...lineCut(doc, l), insert: "" }));
+    const ins = drawingInsertion({ ...before, items: rest }, doc, d);
+    const line = embeds.find((l) => l.name === d.name);
+    const moves = !!line && ins.line > own.line && !inTheWay(rest, areasOf(d.strokes)).length;
+    hold(heldGaps(before.items, { ...d, line: moves ? ins.line + 0.5 : own.line }, gone));
+    if (moves) {
+      drawings.setGap(d.name, ins.gap);
+      changes.push({ ...lineCut(doc, line), insert: "" }, { from: ins.at, insert: `${ins.before}![[${d.name}]]${ins.after}` });
+    } else if (gone.length) drawings.setGap(d.name, gapUnder(rest, own.line, d.row));
+    if (changes.length) host.apply({ changes });
+    if (!gone.length) return;
+    // What they held is written in the drawing they joined before their files go.
+    drawings.flush();
+    for (const o of joined) drawings.drop(o);
   }
 
   /** A drawing's line with the blank line before it, or after it when it is the first. */
@@ -1217,8 +1248,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   function toText(ids: string[]) {
     const set = new Set(ids);
     for (const d of [...shown.values()]) {
-      const strokes = drawings.take(d, set);
-      if (!d.strokes.length) dropDrawing(d);
+      const strokes = takeOut(d, set);
       last = null;
       const inArrow = new Set(runsOf(strokes.map((s) => s.pts)).flatMap((run) => (run.arrow ? run.strokes : [])));
       strokes.forEach((s, i) => write(s, !inArrow.has(i) && looksDrawn(s.pen ?? s.pts)));
@@ -1226,6 +1256,17 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     persist();
     redraw();
     schedule();
+  }
+
+  /** Takes strokes out of a drawing, and the drawing out of the note when none is left. */
+  function takeOut(d: Drawing, ids: Set<string>): DrawnStroke[] {
+    const state = host.state();
+    const before = state && d.strokes.some((s) => ids.has(s.id)) ? layoutNow(state).items : [];
+    const out = drawings.take(d, ids);
+    const own = before.find((it) => it.kind === "drawing" && it.name === d.name);
+    if (own) hold(d.strokes.length ? heldGaps(before, { ...d, line: own.line }) : heldGaps(before, null, [d.name]));
+    if (out.length && !d.strokes.length) dropDrawing(d);
+    return out;
   }
 
   function dropDrawing(d: Drawing) {
@@ -1285,7 +1326,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       }
     }
     const strokes = [stroke];
-    draw(into, strokes);
+    draw(into, strokes, into === "new" ? [] : drawingsAt(pts, drawn).filter((d) => d !== into));
     if (using === "pen") {
       say("Kept as a drawing");
       offer("Read as text", () => toText(strokes.map((s) => s.id)));
@@ -1310,9 +1351,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     if (!ids.size) return;
     // What the switch would act on may be what was just removed.
     flipBtn.hidden = true;
-    for (const d of [...shown.values()]) {
-      if (drawings.take(d, ids).length && !d.strokes.length) dropDrawing(d);
-    }
+    for (const d of [...shown.values()]) takeOut(d, ids);
     const touched = new Set(note.strokes.filter((s) => ids.has(s.id)).map((s) => s.seg));
     note.strokes = note.strokes.filter((s) => !ids.has(s.id));
     redraw();

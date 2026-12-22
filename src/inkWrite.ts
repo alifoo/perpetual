@@ -466,3 +466,28 @@ export function drawingInsertion(
   const after = !rest.trim() || rest.startsWith("\n\n") ? "" : rest.startsWith("\n") ? "\n" : "\n\n";
   return { at, before: line < 0 ? "" : "\n\n", after, line, gap: d.row - bottomOf(items.filter((it) => it.line <= line)) };
 }
+
+/** How far below what is before `line` in the note a row is. */
+export const gapUnder = (items: Placed[], line: number, row: number) => row - bottomOf(items.filter((it) => it.line < line));
+
+/**
+ * How far below the text before it each drawing starts, once `own` is where it is now and the
+ * ones in `gone` are not there: every other drawing stays on the row it was on.
+ */
+export function heldGaps(before: Placed[], own: { name: string; line: number; row: number; rows: number } | null, gone: string[] = []): Map<string, number> {
+  const was = before.find((it) => it.kind === "drawing" && it.name === own?.name);
+  const rest = before.filter((it) => it.kind !== "drawing" || (it.name !== own?.name && !gone.includes(it.name)));
+  const out = new Map<string, number>();
+  for (const it of rest) {
+    if (it.kind !== "drawing") continue;
+    const above = rest.filter((o) => o.line < it.line);
+    let bottom = bottomOf(above);
+    if (own && own.line < it.line) {
+      // Text between them moves with the drawing that grew, and this one with the text.
+      const text = above.some((o) => o.kind !== "drawing" && o.line > own.line);
+      bottom = Math.max(bottom, text && was ? lastRowOf(was) : own.row + own.rows - 1);
+    }
+    out.set(it.name, it.row - bottom);
+  }
+  return out;
+}

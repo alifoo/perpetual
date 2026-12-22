@@ -25,6 +25,8 @@ export class Drawings {
   private readonly all = new Map<string, Drawing>();
   private readonly asked = new Set<string>();
   private readonly timers = new Map<string, number>();
+  /** The last write of each file, for its removal to wait for. */
+  private readonly writes = new Map<string, Promise<void>>();
   private readonly files: DrawingFiles;
   private readonly gaps: Record<string, number>;
   private readonly changed: () => void;
@@ -87,13 +89,19 @@ export class Drawings {
     return out;
   }
 
+  /** Moves every stroke of `from` to `into`. What `from` had still to be written is not. */
+  join(into: Drawing, from: Drawing) {
+    this.stop(from);
+    this.add(into, from.strokes);
+    from.strokes = [];
+  }
+
   /** The drawing is gone from the note: so is its file. */
   drop(d: Drawing) {
-    clearTimeout(this.timers.get(d.name));
-    this.timers.delete(d.name);
+    this.stop(d);
     this.all.delete(d.name);
     delete this.gaps[d.name];
-    void this.files.remove(d.name).catch(this.failed);
+    void (this.writes.get(d.name) ?? Promise.resolve()).then(() => this.files.remove(d.name)).catch(this.failed);
   }
 
   /** Moves a drawing to the row the page gives it. */
@@ -114,6 +122,11 @@ export class Drawings {
     this.timers.clear();
   }
 
+  private stop(d: Drawing) {
+    clearTimeout(this.timers.get(d.name));
+    this.timers.delete(d.name);
+  }
+
   private touch(d: Drawing) {
     const { row, rows } = rowsOf(boundsOf(d.strokes.map((s) => s.pts)));
     const gap = this.gaps[d.name];
@@ -132,6 +145,6 @@ export class Drawings {
 
   private write(d: Drawing) {
     const svg = toSvg(d.strokes.map((s) => s.pts), d.row, (p) => lineWidth(p, 1));
-    void this.files.write(d.name, svg).catch(this.failed);
+    this.writes.set(d.name, this.files.write(d.name, svg).catch(this.failed));
   }
 }
