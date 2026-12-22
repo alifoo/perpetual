@@ -46,6 +46,8 @@ import { promptText, showMenu } from "./ui";
 import { backlinksOf, dropFile, loadVault, onVaultChange, resolveLink, updateNote, vault } from "./vault";
 import { isMac, keys } from "./keys";
 import { movesFor, rewriteLinks } from "./relink";
+import { saveAll } from "./saves";
+import { checkForUpdate, forgetUpdate, onUpdateChange, restartToUpdate, startUpdates, updateState } from "./update";
 import { renderBase } from "./views/base";
 import { renderCanvas } from "./views/canvas";
 import { renderGraph } from "./views/graph";
@@ -510,6 +512,15 @@ function renderStatus() {
     }
     bar.append(s);
   }
+  if (updateState.ready) {
+    const { version, on_quit } = updateState.ready;
+    const s = document.createElement("div");
+    s.className = "status-bar-item update-status";
+    s.textContent = "Restart to update";
+    s.title = `Perpetual ${version} is downloaded. ${on_quit ? "It goes in when you quit, or now if you click." : "Click to install it. Your system may ask for your password."}`;
+    s.onclick = () => void restartNow();
+    bar.append(s);
+  }
   if (tab.kind !== "markdown" || !tab.nav.path) return;
   const text = textOf(tab);
   const words = (text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) ?? []).length;
@@ -615,6 +626,8 @@ const settingsActions = {
   testAi,
   learnVault,
   syncNow,
+  checkForUpdate,
+  updatesChanged: () => void (settings.updates ? checkForUpdate() : forgetUpdate()),
   syncInfo: () => (vault.root ? syncInfo(vault.root) : Promise.resolve(null)),
   createGithubRepo: () => {
     const base = (vault.root ?? "notes").split("/").filter(Boolean).pop() ?? "notes";
@@ -1120,9 +1133,15 @@ getCurrentWebview().onDragDropEvent((event) => {
   if (file) void openPath(file, true);
 });
 
-getCurrentWindow().onCloseRequested(async () => {
+/** Writes at once every change still waiting: the notes first, since they place the handwriting. */
+async function saveEverything() {
   for (const t of tabs) await flushSave(t);
-});
+  await saveAll();
+}
+
+getCurrentWindow().onCloseRequested(saveEverything);
+// Leaving the app for another also saves: from there it can be quit without a word.
+document.addEventListener("visibilitychange", () => document.hidden && void saveEverything());
 
 /** Reads the vault from disk again and reloads the open note when it changed elsewhere. */
 async function reloadFromDisk() {
@@ -1157,6 +1176,13 @@ startSync({
   },
 });
 onSyncChange(() => renderStatus());
+
+async function restartNow() {
+  await saveEverything();
+  await restartToUpdate().catch((e) => message(String(e), { title: "Could not update", kind: "error" }));
+}
+onUpdateChange(() => renderStatus());
+startUpdates();
 
 type SavedWorkspace = { tabs: Nav[]; active: number };
 function saveWorkspace() {

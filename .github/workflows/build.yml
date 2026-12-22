@@ -56,7 +56,29 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: rustup target add ${{ matrix.target }}
-      - run: pnpm tauri build --target ${{ matrix.target }}
+      # A release is signed with the key the installed apps know; without it (a fork, a trial run)
+      # the installers are the same, only without what the updates need.
+      - name: Build
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            pnpm tauri build --target ${{ matrix.target }}
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "a release needs the signing key"; exit 1
+          else
+            pnpm tauri build --target ${{ matrix.target }} --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          fi
+      - name: Name the Mac update by its processor
+        if: runner.os == 'macOS'
+        run: |
+          cd src-tauri/target/${{ matrix.target }}/release/bundle
+          name=$(basename dmg/*.dmg .dmg)
+          for end in "" .sig; do
+            if [ -f "macos/Perpetual.app.tar.gz$end" ]; then mv "macos/Perpetual.app.tar.gz$end" "macos/$name.app.tar.gz$end"; fi
+          done
 
       - name: Installed app reads and opens (macOS)
         if: runner.os == 'macOS'
@@ -97,10 +119,45 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
             src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
             src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz
+            src-tauri/target/${{ matrix.target }}/release/bundle/*/*.sig
+
+  # An older version, installed, turns into a newer one by itself.
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mac, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: windows, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: linux, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev patchelf xvfb imagemagick dbus openbox wmctrl xdotool
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: rustup target add ${{ matrix.target }}
+      - run: .github/check-update.sh ${{ matrix.target }}
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-${{ matrix.name }}
+          path: update*.png
+          if-no-files-found: ignore
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, installer]
+    needs: [test, installer, update]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -119,4 +176,18 @@ jobs:
           find files -type f \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' \) -exec cp {} out/ \;
           (cd out && sha256sum * > ../SHA256SUMS.txt) && mv SHA256SUMS.txt out/
           [ "$(ls out | wc -l)" -eq 6 ]
+          # What installed apps look for: the same Windows and Linux files, the Mac app without its
+          # disk image, and latest.json with the signature of each.
+          mkdir signed
+          find files -type f \( -name '*.app.tar.gz' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.sig' \) -exec cp {} signed/ \;
+          python3 .github/latest-json.py "${GITHUB_REF_NAME#v}" signed "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" --all > out/latest.json
+          cp signed/*.app.tar.gz out/
+          # Every signature has to match the key in the app, or no installed app would take the update.
+          sudo apt-get install -y minisign
+          node -p 'require("./src-tauri/tauri.conf.json").plugins.updater.pubkey' | base64 -d > key.pub
+          for sig in signed/*.app.tar.gz.sig signed/*-setup.exe.sig signed/*.AppImage.sig signed/*.deb.sig; do
+            base64 -d "$sig" > check.minisig
+            minisign -Vm "${sig%.sig}" -p key.pub -x check.minisig
+          done
+          [ "$(ls out | wc -l)" -eq 9 ]
           gh release create "$GITHUB_REF_NAME" out/* --draft --title "Perpetual ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md

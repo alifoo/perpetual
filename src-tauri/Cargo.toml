@@ -34,6 +34,9 @@ objc2-foundation = "0.3"
 objc2-vision = { version = "0.3", features = ["objc2-core-foundation"] }
 objc2-core-foundation = { version = "0.3", features = ["objc2"] }
 
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-updater = "2.14.1"
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

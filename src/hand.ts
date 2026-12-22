@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { lateSave } from "./saves";
 
 /**
  * The person's handwriting, learned from what they write on the ink page.
@@ -24,13 +25,13 @@ const KEEP_STYLES = 60;
 
 let hand: Hand = { version: 1, font: 1, glyphs: [], styles: [] };
 let byChar = new Map<string, Glyph[]>();
-let saveTimer = 0;
 const listeners = new Set<() => void>();
 
 export const onHandChange = (fn: () => void) => {
   listeners.add(fn);
   return () => listeners.delete(fn);
 };
+const save = lateSave(800, () => invoke("hand_save", { data: JSON.stringify(hand) }));
 const changed = () => {
   byChar = new Map();
   for (const g of hand.glyphs) {
@@ -43,8 +44,7 @@ const changed = () => {
     const clean = list.filter((g) => !g.cut);
     if (clean.length) byChar.set(c, clean);
   }
-  clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => void invoke("hand_save", { data: JSON.stringify(hand) }).catch(() => {}), 800);
+  save.soon();
   for (const fn of listeners) fn();
 };
 

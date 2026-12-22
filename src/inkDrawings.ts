@@ -113,13 +113,14 @@ export class Drawings {
   }
 
   /** Writes at once what is waiting to be written. */
-  flush() {
+  async flush() {
     for (const [name, t] of this.timers) {
       clearTimeout(t);
       const d = this.all.get(name);
       if (d) this.write(d);
     }
     this.timers.clear();
+    await Promise.all(this.writes.values());
   }
 
   private stop(d: Drawing) {

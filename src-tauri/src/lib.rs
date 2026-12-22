@@ -2,6 +2,7 @@ mod decode;
 mod htr;
 mod ink;
 mod sync;
+mod update;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
@@ -373,6 +374,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(desktop)]
+            {
+                app.manage(update::Waiting::default());
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             if let Some(file) = std::env::args().find_map(|a| a.strip_prefix("--read=").map(PathBuf::from)) {
                 let read = htr::read_rows(app.handle(), &file);
                 if let Err(e) = &read {
@@ -409,11 +415,18 @@ pub fn run() {
             hand_save,
             sync::sync_info,
             sync::sync_now,
-            sync::sync_create_github
+            sync::sync_create_github,
+            update::update_check,
+            update::update_restart,
+            update::update_forget
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
+            #[cfg(desktop)]
+            if let tauri::RunEvent::Exit = event {
+                update::on_quit(app);
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = event {
                 let files: Vec<String> = urls

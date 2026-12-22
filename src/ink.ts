@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import { icon } from "./icons";
 import { keys } from "./keys";
+import { lateSave, onSaveAll } from "./saves";
 import { inkEffects, inkRanges } from "./editor";
 import { forgetHand, handFont, handStats, learnLine, loadHand, onHandChange, setHandFont } from "./hand";
 import {
@@ -104,9 +105,9 @@ type Store = { version: 2; notes: Record<string, InkNote> };
 
 let store: Store = { version: 2, notes: {} };
 let storeRoot: string | null = null;
-let saveTimer = 0;
 
 export async function loadInk(root: string | null) {
+  await save.now();
   storeRoot = root;
   store = { version: 2, notes: {} };
   if (!root) return;
@@ -119,12 +120,8 @@ export async function loadInk(root: string | null) {
   }
 }
 
-function persist() {
-  clearTimeout(saveTimer);
-  const root = storeRoot;
-  if (!root) return;
-  saveTimer = window.setTimeout(() => void invoke("ink_save", { root, data: JSON.stringify(store) }).catch(() => {}), 600);
-}
+const save = lateSave(600, () => (storeRoot ? invoke("ink_save", { root: storeRoot, data: JSON.stringify(store) }) : Promise.resolve()));
+const persist = () => save.soon();
 
 const noteOf = (rel: string): InkNote => (store.notes[rel] ??= { strokes: [], segs: [] });
 
@@ -619,6 +616,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   };
   pages.add(schedule);
   const offHand = onHandChange(schedule);
+  const offSave = onSaveAll(() => drawings.flush());
   void Promise.all([loadFonts(), loadHand()]).then(schedule);
 
   /**
@@ -1210,7 +1208,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     if (changes.length) host.apply({ changes });
     if (!gone.length) return;
     // What they held is written in the drawing they joined before their files go.
-    drawings.flush();
+    void drawings.flush();
     for (const o of joined) drawings.drop(o);
   }
 
@@ -1537,7 +1535,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     destroy() {
       ro.disconnect();
       clearTimeout(held.timer);
-      drawings.flush();
+      void drawings.flush();
+      offSave();
       pages.delete(schedule);
       offHand();
       cancelAnimationFrame(scheduled);

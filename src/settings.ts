@@ -38,6 +38,8 @@ export type Settings = {
   learning: boolean;
   ai: AiSettings;
   sync: SyncSettings;
+  /** New versions are downloaded and installed by themselves. */
+  updates: boolean;
 };
 
 export type SyncSettings = {
@@ -71,6 +73,7 @@ const DEFAULTS: Settings = {
   learning: false,
   ai: AI_DEFAULTS,
   sync: SYNC_DEFAULTS,
+  updates: true,
 };
 
 const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}");
@@ -126,6 +129,9 @@ export type SettingsActions = {
   syncNow: () => Promise<string>;
   syncInfo: () => Promise<SyncInfo | null>;
   createGithubRepo: () => Promise<string>;
+  /** Looks for a newer version now and says what it found. */
+  checkForUpdate: () => Promise<string>;
+  updatesChanged: () => void;
 };
 
 export type Section = "editor" | "appearance" | "ai" | "sync" | "shortcuts" | "about";
@@ -451,7 +457,25 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       p.className = "setting-item-description";
       p.textContent = "Perpetual. A notebook for a lifetime of learning. Opens notes, canvases, bases, images, audio, video and PDF.";
       void getVersion().then((v) => (p.textContent = `Perpetual ${v}. A notebook for a lifetime of learning. Opens notes, canvases, bases, images, audio, video and PDF.`));
-      content.append(p);
+      content.append(
+        p,
+        item("Update automatically", "A new version is downloaded in the background and goes in when you quit.", toggle(settings.updates, (v) => {
+          settings.updates = v;
+          actions.updatesChanged();
+        })),
+        item(
+          "Check for updates",
+          "",
+          inline("Check now", (b, out) => {
+            b.disabled = true;
+            out.textContent = "Checking...";
+            void actions.checkForUpdate().then((msg) => {
+              out.textContent = msg;
+              b.disabled = false;
+            });
+          }),
+        ),
+      );
     }
   }
 

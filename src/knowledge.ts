@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { AiOffError, aiEnabled, askJson } from "./ai";
+import { lateSave } from "./saves";
 import { settings } from "./settings";
 import { splitFrontmatter, vault, type VaultFile } from "./vault";
 
@@ -67,6 +68,7 @@ function emit() {
 // ---------- Persistence ----------
 
 export async function loadKnowledge(root: string | null) {
+  await save.now();
   storeRoot = root;
   store = empty();
   queue.length = 0;
@@ -81,13 +83,8 @@ export async function loadKnowledge(root: string | null) {
   emit();
 }
 
-let saveTimer = 0;
-function persist() {
-  clearTimeout(saveTimer);
-  const root = storeRoot;
-  if (!root) return;
-  saveTimer = window.setTimeout(() => void invoke("knowledge_save", { root, data: JSON.stringify(store) }).catch(() => {}), 800);
-}
+const save = lateSave(800, () => (storeRoot ? invoke("knowledge_save", { root: storeRoot, data: JSON.stringify(store) }) : Promise.resolve()));
+const persist = () => save.soon();
 
 /** Keeps what was learned about notes that were renamed or moved with their folder. */
 export function moveKnowledge(moves: Map<string, string>) {

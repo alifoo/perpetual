@@ -37,7 +37,11 @@ chmod +x Perpetual_0.2.0_amd64.AppImage
 
 ## Updating
 
-Install the new version over the old one. Your notes and settings stay.
+From 0.2.1 on, Perpetual updates itself. It looks for a new version when it opens and every six hours, downloads it in the background and installs it when you quit. "Restart to update" at the bottom of the window installs it right away. The `.deb` waits for that click, because the system asks for your password.
+
+Turn this off in Settings, About. The same place has a button to check now.
+
+From 0.2.0 or 0.1.0, install the new version over the old one once. Your notes and settings stay.
 
 ## From source
 

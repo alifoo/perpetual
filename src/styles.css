@@ -781,6 +781,7 @@ select.dropdown {
 @keyframes learn-pulse { 50% { opacity: 0.3; } }
 
 .learn-status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 0; animation: learn-pulse 1.2s ease-in-out infinite; }
+.update-status { color: var(--link, #1f62c4); cursor: pointer; }
 .learn-status.is-error { color: #c0392b; cursor: pointer; }
 .learn-status.is-error::before { background: #c0392b; animation: none; }
 .learn-status.is-missing { cursor: pointer; }
