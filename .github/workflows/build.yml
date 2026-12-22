@@ -76,10 +76,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           bundle=src-tauri/target/${{ matrix.target }}/release/bundle
-          sudo apt-get install -y xvfb imagemagick ./$bundle/deb/*.deb
-          xvfb-run -a -s "-screen 0 1280x860x24" .github/check-installed.sh perpetual screen.png
+          sudo apt-get install -y xvfb imagemagick dbus ./$bundle/deb/*.deb
+          xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- .github/check-installed.sh perpetual screen.png
           chmod +x $bundle/appimage/*.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1280x860x24" .github/check-installed.sh $bundle/appimage/*.AppImage screen-appimage.png
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- .github/check-installed.sh $bundle/appimage/*.AppImage screen-appimage.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -25,13 +25,17 @@ take() {
     *) powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$s = [System.Windows.Forms.SystemInformation]::VirtualScreen; \$b = New-Object System.Drawing.Bitmap \$s.Width, \$s.Height; [System.Drawing.Graphics]::FromImage(\$b).CopyFromScreen(\$s.Location, [System.Drawing.Point]::Empty, \$s.Size); \$b.Save('$(path "$1")')" ;;
   esac
 }
-# Until the screen stops changing.
+# An empty virtual screen is all one color.
+drawn() { [ "$(uname -s)" != Linux ] || [ "$(identify -format %k "$shot")" -gt 200 ]; }
+# Until the window is drawn and the screen stops changing.
 take "$here/before.png"
-for i in $(seq 1 20); do
+for i in $(seq 1 30); do
   sleep 2
   kill -0 $pid || { echo "the app closed by itself"; exit 1; }
   take "$shot"
-  if [ "$i" -ge 4 ] && cmp -s "$shot" "$here/before.png"; then break; fi
+  if [ "$i" -ge 4 ] && drawn && cmp -s "$shot" "$here/before.png"; then break; fi
   cp "$shot" "$here/before.png"
 done
+drawn || { echo "no window after a minute"; exit 1; }
+echo "opened after $((i * 2)) s"
 kill $pid
