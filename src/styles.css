@@ -825,9 +825,11 @@ select.dropdown {
 /* Handwriting: the ink page, beside the note or alone, and the blue underline of what it wrote. */
 .paper-row.has-ink { gap: 12px; align-items: stretch; }
 .paper-row.has-ink > .markdown-sizer.paper { flex: 1 1 0 !important; min-width: 320px; }
+/* overflow: clip, and not hidden, or the bar and the canvas would stick to the sheet instead of the view
+   and a long page would scroll away blank. */
 /* contain: inline-size keeps the canvas bitmap and the bar's text out of the row's width; without it WebKit
    widens the row to the canvas, the canvas to the row, and the page flickers as they chase each other. */
-.markdown-sizer.paper.ink-sheet { flex: 1 1 0; min-width: 320px; padding: 0; background: #fff; display: flex; flex-direction: column; overflow: hidden; contain: inline-size; }
+.markdown-sizer.paper.ink-sheet { flex: 1 1 0; min-width: 320px; padding: 0; background: #fff; display: flex; flex-direction: column; overflow: hidden; overflow: clip; contain: inline-size; }
 .is-ink-only .markdown-sizer.paper.ink-sheet { max-width: 1100px; margin: 0 auto; }
 .ink-bar {
   position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 6px 10px;
