@@ -100,9 +100,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # On Android 14 the emulator closes by itself with the drawing the other one uses.
+          # With swiftshader_indirect the emulator closes by itself, on both.
           - { android: 14, api: 34, gpu: swangle_indirect }
-          - { android: 16, api: 36, gpu: swiftshader_indirect }
+          - { android: 16, api: 36, gpu: swangle_indirect }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
