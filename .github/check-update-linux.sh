@@ -47,9 +47,13 @@ old=$!
 wait_for "the newer .deb to be fetched" 90 fetched .deb
 sleep 8
 import -window root update-deb.png
-eval "$(xdotool getwindowgeometry --shell "$(xdotool search --onlyvisible --name Perpetual | tail -1)")"
-xdotool mousemove $((X + WIDTH - 50)) $((Y + HEIGHT - 9)) click 1
-wait_for "version $NEWER in place" 90 is "$NEWER"
+# The window fills the screen; the offer is the last thing on its bottom right, above the frame.
+xdotool mousemove 1220 840 sleep 0.5 mousemove 1224 845 sleep 0.5 click 1
+sleep 4
+import -window root update-deb-click.png
+xdotool getmouselocation
+pgrep -a 'pkexec|sudo|dpkg|zenity' || true
+wait_for "version $NEWER in place" 60 is "$NEWER"
 closed() { ! kill -0 $old 2>/dev/null; }
 wait_for "the older version to close" 30 closed
 wait_for "the newer version to open by itself" 60 window
