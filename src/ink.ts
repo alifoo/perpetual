@@ -35,6 +35,7 @@ import {
 import { showMenu } from "./ui";
 import { noteNames, teachWords } from "./ownWords";
 import { openTeach } from "./inkTeach";
+import { feltStroke } from "./inkTouches";
 import { type Bounds, boundsOf, isHead, looksDrawn, near, rowsOf, runsOf, shapeOf, strokeOf, surrounded } from "./inkDraw";
 import { type Drawing, type DrawingFiles, Drawings, type DrawnStroke } from "./inkDrawings";
 import { brush, finishStroke, PenPath, setBrush, speedPressure, Stabilizer, unstep } from "./brush";
@@ -1468,6 +1469,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
 
   /** The pointer that is writing or erasing now. */
   let writer: number | null = null;
+  let down: [number, number] = [0, 0];
   const fingers = fingersOn({
     sheet: el,
     canvas,
@@ -1496,6 +1498,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     // One pointer at a time: a palm or a nudged mouse must not join the pen's stroke.
     if (writer !== null && writer !== e.pointerId) return;
     writer = e.pointerId;
+    down = [e.clientX, e.clientY];
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     const [x, y] = toPage(e);
@@ -1573,7 +1576,24 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     const t = pts[pts.length - 1] ?? 0;
     const p = pts[pts.length - 2] ?? 0.5;
     for (const [x, y] of stab.flush()) pts.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, p, t);
-    addStroke(finishStroke(pts, pen), isIos ? unstep(path.pts, 1 / k) : path.pts);
+    if (!isIos) {
+      addStroke(finishStroke(pts, pen), path.pts);
+      return;
+    }
+    const read = unstep(path.pts, 1 / k);
+    addStroke(finishStroke(pts, pen), read);
+    const b = surface.getBoundingClientRect();
+    const scale = k;
+    void feltStroke(down, [e.clientX, e.clientY]).then((felt) => {
+      if (!felt) return;
+      const finer = new PenPath();
+      felt.forEach(([fx, fy, ms], i) => {
+        const press = read[Math.floor((i / felt.length) * (read.length / STRIDE)) * STRIDE + 2] ?? 0.5;
+        finer.add((fx - b.left) / scale, (fy - b.top) / scale, press, ms);
+      });
+      // The stroke on the page holds this same list.
+      read.splice(0, read.length, ...finer.pts);
+    });
   };
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);

@@ -134,7 +134,7 @@ static const CGFloat PAGE_W = 820, ROW_H = 56;
     [self write:1 page:at rowsDown:2];
     [self wait:@"“reunião às 10h” in the note's file" seconds:40 until:^{ return [[self note:@"Untitled.md"] containsString:@"reunião às 10h"]; }];
     [self picture:@"4-reuniao"];
-    NSLog(@"the note says: %@", [self note:@"Untitled.md"]);
+    NSLog(@"the note says: %@", [[self note:@"Untitled.md"] stringByReplacingOccurrencesOfString:@"\n" withString:@" / "]);
   }
 
   // The files over the note, and a long press on one.
@@ -193,22 +193,6 @@ static const CGFloat PAGE_W = 820, ROW_H = 56;
   [NSThread sleepForTimeInterval:2];
   [self picture:@"10-again"];
   [self check:before.length && [before isEqualToString:[self note:@"Untitled.md"]] what:@"the note the same"];
-}
-
-/// Not a check: says how exactly this iPhone tells a page where a finger is.
-- (void)testWhere {
-  XCUIApplication *host = [[XCUIApplication alloc] init];
-  [host launch];
-  [host.webViews.firstMatch waitForExistenceWithTimeout:20];
-  [NSThread sleepForTimeInterval:2];
-  XCPointerEventPath *path = [[NSClassFromString(@"XCPointerEventPath") alloc] initForTouchAtPoint:CGPointMake(100.3, 300.3) offset:0];
-  for (int i = 1; i < 12; i++) [path moveToPoint:CGPointMake(100.3 + i * 3.37, 300.3 + i * 2.21) atOffset:i * 0.05];
-  [path liftUpAtOffset:0.6];
-  XCSynthesizedEventRecord *record = [[NSClassFromString(@"XCSynthesizedEventRecord") alloc] initWithName:@"stroke" interfaceOrientation:UIInterfaceOrientationPortrait];
-  [record addPointerEventPath:path];
-  [record synthesizeWithError:nil];
-  [NSThread sleepForTimeInterval:1];
-  for (XCUIElement *e in host.webViews.firstMatch.staticTexts.allElementsBoundByIndex) NSLog(@"WHERE %@", e.label);
 }
 
 @end

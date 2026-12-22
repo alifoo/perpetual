@@ -386,10 +386,31 @@ async fn ai_claude(app: tauri::AppHandle, req: ClaudeRequest) -> Result<serde_js
     serde_json::from_str(text).map_err(|_| format!("Claude Code did not answer in JSON: {}", &text[..text.len().min(200)]))
 }
 
+/// The class in main.mm that watches the touches.
+#[cfg(target_os = "ios")]
+fn touches() -> Option<&'static objc2::runtime::AnyClass> {
+    objc2::runtime::AnyClass::get(c"PerpetualTouches")
+}
+
+/// The last strokes as the iPhone felt them: x, y and milliseconds of each point.
+#[cfg(target_os = "ios")]
+#[tauri::command]
+fn ink_touches() -> Vec<Vec<f64>> {
+    use objc2::{msg_send, rc::Retained, runtime::NSObject};
+    let Some(class) = touches() else { return Vec::new() };
+    let json = unsafe {
+        let text: Option<Retained<NSObject>> = msg_send![class, strokes];
+        let Some(text) = text else { return Vec::new() };
+        let bytes: *const std::ffi::c_char = msg_send![&*text, UTF8String];
+        std::ffi::CStr::from_ptr(bytes).to_string_lossy().into_owned()
+    };
+    serde_json::from_str(&json).unwrap_or_default()
+}
+
 /// The page leaves room for the clock and the bottom bar by itself. Without this the iPhone leaves
 /// it too, and the page ends before the screen does.
 #[cfg(target_os = "ios")]
-fn whole_screen(app: &tauri::App) -> tauri::Result<()> {
+fn page_on_iphone(app: &tauri::App) -> tauri::Result<()> {
     use objc2::{msg_send, runtime::AnyObject};
     use tauri::Manager;
     const NEVER: isize = 2;
@@ -398,6 +419,9 @@ fn whole_screen(app: &tauri::App) -> tauri::Result<()> {
         let view = view.inner() as *mut AnyObject;
         let scroll: *mut AnyObject = msg_send![view, scrollView];
         let _: () = msg_send![scroll, setContentInsetAdjustmentBehavior: NEVER];
+        if let Some(class) = touches() {
+            let _: () = msg_send![class, watch: view];
+        }
     })
 }
 
@@ -416,7 +440,7 @@ pub fn run() {
             #[cfg(target_os = "android")]
             app.handle().plugin(update::plugin())?;
             #[cfg(target_os = "ios")]
-            whole_screen(app)?;
+            page_on_iphone(app)?;
             #[cfg(desktop)]
             if let Some(file) = std::env::args().find_map(|a| a.strip_prefix("--read=").map(PathBuf::from)) {
                 let read = htr::read_rows(app.handle(), &file);
@@ -448,6 +472,8 @@ pub fn run() {
             htr::ink_read,
             htr::ink_read_warm,
             htr::ink_words,
+            #[cfg(target_os = "ios")]
+            ink_touches,
             ink_load,
             ink_save,
             ink_sample_add,
