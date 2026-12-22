@@ -906,6 +906,15 @@ select.dropdown {
   height: 100dvh; box-sizing: border-box; background: var(--chrome-flat);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
+/* On an iPhone dvh leaves out the bars the app draws under. */
+.mod-ios .app-container { height: 100vh; }
+.mod-ios input { -webkit-user-select: text; user-select: text; }
+.mod-ios input[type="search"] { -webkit-appearance: none; appearance: none; }
+.mod-ios input[type="search"]::-webkit-search-decoration { display: none; }
+/* Lying down, an iPhone 8 keeps the clock on the screen and says it takes no room. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .mod-ios .app-container, .mod-ios .modal.mod-settings { padding-top: max(20px, env(safe-area-inset-top)) !important; }
+}
 .mod-mobile .titlebar-left { padding-left: 8px; }
 .mod-mobile .clickable-icon { width: var(--tap); height: var(--tap); border-radius: 9px; }
 .mod-mobile .view-header { height: 46px; }

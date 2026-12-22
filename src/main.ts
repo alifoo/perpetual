@@ -18,7 +18,7 @@ import { createEditor, type Lang } from "./editor";
 import { icon, type IconName } from "./icons";
 import { ALL_EXT, baseName, extOf, fileName, isText, joinPath, type Kind, kindOf, parentDir, relTo } from "./kinds";
 import { longPressMenus } from "./longPress";
-import { phoneBars } from "./phone";
+import { phone, phoneBars } from "./phone";
 import { renderMarkdown } from "./markdown";
 import { drawMath } from "./math";
 import { createSearch } from "./search";
@@ -45,9 +45,9 @@ import { type LearnActions, marksFor, noteWindows, renderEcosystemPane } from ".
 import { applyAppearance, openSettings, type Section, type Settings, saveSettings, settings } from "./settings";
 import { openSwitcher } from "./switcher";
 import { createTree } from "./tree";
-import { promptText, showMenu } from "./ui";
+import { closeMenu, promptText, showMenu } from "./ui";
 import { backlinksOf, dropFile, loadVault, onVaultChange, resolveLink, updateNote, vault } from "./vault";
-import { isMac, isMobile, keys } from "./keys";
+import { isIos, isMac, isMobile, keys } from "./keys";
 import { movesFor, rewriteLinks } from "./relink";
 import { saveAll } from "./saves";
 import { checkForUpdate, forgetUpdate, onUpdateChange, restartToUpdate, startUpdates, updateState } from "./update";
@@ -58,6 +58,7 @@ import { renderMedia } from "./views/media";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 document.documentElement.classList.add(isMobile ? "mod-mobile" : isMac ? "mod-macos" : "mod-other");
+document.documentElement.classList.toggle("mod-ios", isIos);
 for (const el of document.querySelectorAll<HTMLElement>("[title]")) el.title = keys(el.title);
 
 for (const el of document.querySelectorAll<HTMLElement>("[data-icon]")) el.innerHTML = icon(el.dataset.icon as IconName);
@@ -143,7 +144,9 @@ async function loadNav(tab: Tab, nav: Nav) {
 
 /** Opens a destination in the current tab (with history) or in a new one. */
 async function navigate(nav: Nav, opts: { newTab?: boolean; push?: boolean } = {}) {
-  const { newTab = false, push = true } = opts;
+  // A phone has no row of tabs: a new one would only be lost behind this one.
+  const newTab = !!opts.newTab && !phone.matches;
+  const { push = true } = opts;
   if (!newTab) {
     const existing = tabs.find((t) => t !== active && t.nav.path === nav.path && t.nav.special === nav.special);
     if (existing && (nav.path || nav.special)) return activate(existing);
@@ -536,7 +539,7 @@ function renderEmpty() {
         ["Create a note", "⌘N", () => void newNote()],
         ["Go to a file", "⌘O", () => switcher()],
         ["See the graph", "⌘G", () => void navigate({ path: null, special: "graph" })],
-        ["Close", "⌘W", () => void closeTab(active)],
+        ...(phone.matches ? [] : [["Close", "⌘W", () => void closeTab(active)] as [string, string, () => void]]),
       ]
     : [["Open a folder as vault", "⌘⇧O", () => void openVaultDialog()]];
   wrap.innerHTML = `<div class="empty-state-container"><div class="empty-state-title">${vault.root ? "No file open" : "No vault open"}</div><div class="empty-state-action-list"></div></div>`;
@@ -969,8 +972,7 @@ const tree = createTree($("tree"), {
           ...remove,
         ]
       : [
-          { label: "Open in new tab", run: () => void openPath(path, true) },
-          "separator" as const,
+          ...(phone.matches ? [] : [{ label: "Open in new tab", run: () => void openPath(path, true) }, "separator" as const]),
           { label: "Rename...", run: () => void askRename(path) },
           ...reveal,
           ...remove,
@@ -1068,7 +1070,9 @@ function setLeft(openIt: boolean) {
   }
   document.body.classList.toggle("is-left-sidedock-collapsed", !openIt);
 }
-// Upright, the files cover the note: a touch beside them puts them away and does nothing else.
+// Upright, the files cover the note: a touch beside them puts them away and does nothing else. With
+// a menu open over them, it only closes the menu.
+let onlyMenu = false;
 for (const type of ["pointerdown", "click"] as const)
   document.querySelector(".workspace-main")?.addEventListener(
     type,
@@ -1076,7 +1080,8 @@ for (const type of ["pointerdown", "click"] as const)
       if (!narrow.matches || !filesShown()) return;
       e.preventDefault();
       e.stopPropagation();
-      if (type === "click") setLeft(false);
+      if (type === "pointerdown") onlyMenu = closeMenu();
+      else if (!onlyMenu) setLeft(false);
     },
     { capture: true },
   );
@@ -1169,7 +1174,7 @@ onClick("more", (e) => {
     { label: "Rename...", run: () => void askRename(path) },
     ...onDisk(path),
     "separator",
-    { label: "Close tab", run: () => void closeTab(active) },
+    { label: phone.matches ? "Close note" : "Close tab", run: () => void closeTab(active) },
   ]);
 });
 for (const b of document.querySelectorAll<HTMLElement>("[data-pane]")) b.onclick = () => showPane(b.dataset.pane as PaneName);

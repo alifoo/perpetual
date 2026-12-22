@@ -4,9 +4,12 @@ export type MenuItem = { label: string; run: () => void; danger?: boolean } | "s
 
 let openMenu: HTMLElement | null = null;
 
-export function closeMenu() {
+/** Closes the menu; says whether one was open. */
+export function closeMenu(): boolean {
+  const was = !!openMenu;
   openMenu?.remove();
   openMenu = null;
+  return was;
 }
 
 export function showMenu(x: number, y: number, items: MenuItem[]) {

@@ -1529,6 +1529,11 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     if (!current || straight) return;
     const [hx, hy] = toPage(e);
     holdAt(hx ?? 0, hy ?? 0);
+    extend(e);
+  });
+  /** Takes the stroke to where the pointer is now, through where it was since the last event. */
+  function extend(e: PointerEvent) {
+    if (!current || straight) return;
     const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
     for (const ev of events.length ? events : [e]) {
       const [rx, ry] = toPage(ev);
@@ -1547,9 +1552,13 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     }
     toPageSpace();
     drawStroke(ctx, current.slice(-4 * STRIDE), INK, 1);
-  });
+  }
   const end = (e: PointerEvent) => {
     if (e.pointerId !== writer) return;
+    // A busy device may tell of the last stretch only here, where the finger left.
+    const [ux, uy] = toPage(e);
+    const [lx, ly] = path.pts.slice(-STRIDE);
+    if (e.type === "pointerup" && Math.hypot((ux ?? 0) - (lx ?? 0), (uy ?? 0) - (ly ?? 0)) > 1) extend(e);
     writer = null;
     erasingNow = false;
     clearTimeout(held.timer);

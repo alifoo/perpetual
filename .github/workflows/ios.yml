@@ -68,7 +68,8 @@ jobs:
             xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.ios }} | tail -2
           done
           ios=${{ matrix.ios }}
-          xcrun simctl create phone com.apple.CoreSimulator.SimDeviceType.${{ matrix.device }} com.apple.CoreSimulator.SimRuntime.iOS-${ios/./-}
+          id=$(xcrun simctl create phone com.apple.CoreSimulator.SimDeviceType.${{ matrix.device }} com.apple.CoreSimulator.SimRuntime.iOS-${ios/./-})
+          echo "PHONE=$id" >> "$GITHUB_ENV"
           xcrun simctl bootstatus phone -b | tail -1
           xcrun simctl install phone Perpetual.app
       - name: Use the app
@@ -77,12 +78,14 @@ jobs:
           cd .github/check-ios && xcodegen -q
           export TEST_RUNNER_OUT=$GITHUB_WORKSPACE/out
           export TEST_RUNNER_NOTES="$(xcrun simctl get_app_container phone app.tryperpetual data)/Documents/Notes"
-          xcodebuild test -project Check.xcodeproj -scheme Check -destination "platform=iOS Simulator,name=phone" > "$TEST_RUNNER_OUT/check.log" 2>&1 || failed=1
+          xcodebuild test -project Check.xcodeproj -scheme Check -destination "platform=iOS Simulator,id=$PHONE" > "$TEST_RUNNER_OUT/check.log" 2>&1 || failed=1
           grep -oE "CHECK .*|wrote “.*|the (note|screen) (says|is).*|error: .*" "$TEST_RUNNER_OUT/check.log" || tail -40 "$TEST_RUNNER_OUT/check.log"
           ls -lR "$TEST_RUNNER_NOTES" || true
+          cp -R "$TEST_RUNNER_NOTES/../../Library/Application Support/app.tryperpetual/ink" out-ink 2>/dev/null && mv out-ink "$TEST_RUNNER_OUT/ink"
           exit ${failed:-0}
       - if: failure()
         run: |
+          rm -rf ~/Library/Logs/DiagnosticReports/TypeToSiri*
           xcrun simctl spawn phone log show --last 10m --predicate 'process == "Perpetual" OR process CONTAINS "WebContent"' --style compact | tail -2000 > out/phone.log
           cp ~/Library/Logs/DiagnosticReports/*.ips out/ 2>/dev/null || true
       - if: always()

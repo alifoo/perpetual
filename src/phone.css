@@ -28,6 +28,7 @@
   .mod-mobile .ink-status { max-width: 180px; }
   .mod-mobile .ink-hand { margin-left: 6px; }
 
+  .mod-mobile .empty-state-action { display: grid; place-items: center; }
   .mod-mobile .belt { bottom: calc(10px + env(safe-area-inset-bottom)); }
   .mod-mobile .belt-grip { display: none; }
   /* Counting words is for a bigger screen; the notice of a new version stays. */

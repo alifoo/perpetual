@@ -95,7 +95,8 @@ static const CGFloat PAGE_W = 820, ROW_H = 56;
   for (NSArray<NSNumber *> *s in data[@"strokes"]) {
     XCPointerEventPath *path;
     NSTimeInterval at = 0;
-    for (NSUInteger i = 0; i + 1 < s.count; i += 4, at += 0.012) {
+    // As fast as a person: the iPhone tells of a finger once per frame, and the simulator has few.
+    for (NSUInteger i = 0; i + 1 < s.count; i += 4, at += 0.05) {
       CGPoint p = CGPointMake(page.origin.x + (left + (s[i].doubleValue - left) * 2) * k,
                               page.origin.y + (base + (s[i + 1].doubleValue - base) * 2 + down * ROW_H) * k);
       if (path) [path moveToPoint:p atOffset:at];
@@ -145,10 +146,15 @@ static const CGFloat PAGE_W = 820, ROW_H = 56;
     [self wait:@"a long press to open the note's menu" seconds:10 until:^{ return (BOOL)([self find:@"Rename"] != nil); }];
     [self picture:@"6-menu"];
     [self touch:CGPointMake(screen.width - 12, screen.height / 2)];
+    [NSThread sleepForTimeInterval:1];
+    [self check:[self find:@"Rename"] == nil && [self find:@"New folder"] != nil what:@"a touch outside closes only the menu"];
   }
+  XCUIElement *settings = [self find:@"Settings"];
+  [self check:settings && fabs(CGRectGetMaxY(settings.frame) - screen.height) < 50 what:[NSString stringWithFormat:@"the files down to the edge of the screen (%.0f)", CGRectGetMaxY(settings.frame)]];
 
   // The keyboard over the files.
-  XCUIElement *filter = self.app.searchFields.firstMatch;
+  NSPredicate *fields = [NSPredicate predicateWithFormat:@"elementType IN %@", @[ @(XCUIElementTypeSearchField), @(XCUIElementTypeTextField) ]];
+  XCUIElement *filter = [[self.app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:fields].firstMatch;
   if ([self check:filter.exists what:@"the filter of the files"]) {
     [filter tap];
     [NSThread sleepForTimeInterval:1.5];
@@ -157,8 +163,12 @@ static const CGFloat PAGE_W = 820, ROW_H = 56;
     [NSThread sleepForTimeInterval:1];
     [self picture:@"7b-typed"];
   }
+  NSString *written = [self note:@"Untitled.md"];
   [self touch:CGPointMake(screen.width - 12, screen.height / 2)];
   [self wait:@"a touch outside to close the files" seconds:10 until:^{ return (BOOL)([self find:@"New folder"] == nil); }];
+
+  [NSThread sleepForTimeInterval:2];
+  [self check:[written isEqualToString:[self note:@"Untitled.md"]] what:@"and it wrote nothing"];
 
   // Lying down and back.
   XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
