@@ -100,6 +100,37 @@ impl Words {
     }
 }
 
+/// How the words that are not all small letters are written: "TypeScript", "mRNA", "Kubernetes".
+#[derive(Default)]
+pub struct Spellings(HashMap<String, Vec<char>>);
+
+impl Spellings {
+    pub fn new<'a>(words: impl IntoIterator<Item = &'a str>) -> Self {
+        Spellings(words.into_iter().filter(|w| w.chars().any(char::is_uppercase)).map(|w| (w.to_lowercase(), w.chars().collect())).collect())
+    }
+
+    /// Gives the words of a row their usual capitals.
+    pub fn apply(&self, read: &mut [(char, usize)]) {
+        let in_word = |c: char| c.is_alphabetic() || c == '-' || c == '\'';
+        // A row all in capitals was meant that way.
+        if !read.iter().any(|r| r.0.is_lowercase()) {
+            return;
+        }
+        for word in read.split_mut(|r| !in_word(r.0)) {
+            let written: Vec<char> = word.iter().map(|r| r.0).collect();
+            let Some(usual) = self.0.get(&written.iter().collect::<String>().to_lowercase()).filter(|u| u.len() == word.len()) else { continue };
+            let changed = word.iter().zip(usual).filter(|(r, u)| r.0 != **u).count();
+            // So was a word all in capitals, and api is no slip for API; one letter is, MRNA for mRNA.
+            let any = |w: &[char], kind: fn(char) -> bool| w.iter().any(|&c| kind(c));
+            let small = any(&written, char::is_lowercase);
+            if changed > 1 && (!small || !(any(&written, char::is_uppercase) || any(usual, char::is_lowercase))) {
+                continue;
+            }
+            word.iter_mut().zip(usual).for_each(|(r, u)| r.0 = *u);
+        }
+    }
+}
+
 /// How letters follow each other inside words: counts of up to CONTEXT letters and the next one.
 struct Patterns {
     next: HashMap<u64, f32>,
@@ -167,12 +198,14 @@ pub struct Tuning {
     pub context: f64,
     /// How rare a sign (→, ✓, π) is next to letters and commas.
     pub sign: f64,
+    /// Chance that the first letter of a row is a capital.
+    pub start: f64,
     pub beam: usize,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
-        Tuning { language: 0.45, length: 0.5, unknown: 0.002, names: 8.0, own: 0.15, context: 0.85, sign: 0.01, beam: 32 }
+        Tuning { language: 0.45, length: 0.5, unknown: 0.002, names: 8.0, own: 0.15, context: 0.85, sign: 0.01, start: 0.5, beam: 32 }
     }
 }
 
@@ -275,6 +308,7 @@ struct Model<'a> {
     context: f64,
     names: f64,
     sign: f64,
+    start: f64,
     patterns: &'a Patterns,
     base: [f64; SOURCES],
 }
@@ -292,7 +326,7 @@ impl<'a> Model<'a> {
         base[lists.len()] = own_share;
         lists.push(own);
         base[SOURCES - 1] = unknown;
-        Model { lists, pairs, context: t.context, names: t.names, sign: t.sign, patterns: &language.patterns, base }
+        Model { lists, pairs, context: t.context, names: t.names, sign: t.sign, start: t.start, patterns: &language.patterns, base }
     }
 
     fn start(&self) -> State {
@@ -380,7 +414,7 @@ impl<'a> Model<'a> {
         if c.is_alphabetic() {
             let upper = c.is_uppercase();
             let up = match (s.word.len(), s.upper) {
-                (0, _) if s.last == Last::Start => 0.4,
+                (0, _) if s.last == Last::Start => self.start,
                 (0, _) => 0.12,
                 (1, 1) => 0.15,
                 (len, u) if u == len => 0.95,
@@ -657,6 +691,21 @@ mod tests {
         let unclear = [(4, '5', 0.45)];
         assert_eq!(read(&frames("the sonovasa", &unclear), &Words::new([])), "the sonovasa");
         assert_eq!(read(&frames("a 15kg", &[]), &Words::new([])), "a 15kg");
+    }
+
+    #[test]
+    fn gives_names_and_terms_their_usual_capitals() {
+        let usual = Spellings::new(["TypeScript", "mRNA", "API", "Krebs", "commit"]);
+        let read = |s: &str| {
+            let mut r: Vec<(char, usize)> = s.chars().map(|c| (c, 0)).collect();
+            usual.apply(&mut r);
+            r.iter().map(|x| x.0).collect::<String>()
+        };
+        assert_eq!(read("o typescript, MRNA e krebs"), "o TypeScript, mRNA e Krebs");
+        // What was written that way on purpose stays.
+        assert_eq!(read("ciclo de KREBS na api"), "ciclo de KREBS na api");
+        assert_eq!(read("TYPESCRIPT E MRNA"), "TYPESCRIPT E MRNA");
+        assert_eq!(read("Commit"), "Commit");
     }
 
     #[test]

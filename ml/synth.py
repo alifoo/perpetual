@@ -217,6 +217,14 @@ class Corpus:
             some = [w.upper() for w in some]
         return " ".join(some)
 
+    def _acronym(self) -> str:
+        """An acronym and the short word after it: only the space parts them ("QXB e", "API da")."""
+        r = self.r
+        a = "".join(r.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(r.randint(2, 5)))
+        short = r.choice("e é a o as os da do de em no na ou um com por sem and or of to in is it at by on for the".split())
+        rest = self._span(r.choice(self.sentences["pt" if r.random() < 0.6 else "en"]).split(), 1, 3)
+        return " ".join(w for w in (self._made_up() if r.random() < 0.3 else "", a, short, r.choice([rest, rest, self._acronym()[:12] if r.random() < 0.3 else rest])) if w)
+
     def _term(self) -> str:
         """A name, an acronym, a product: what the reader cannot guess from the language."""
         r = self.r
@@ -236,8 +244,8 @@ class Corpus:
         ])()
 
     def sample(self) -> str:
-        if not self.held and self.r.random() < 0.15:
-            return self._rare()[:48].strip()
+        if not self.held and self.r.random() < 0.22:
+            return (self._rare() if self.r.random() < 0.8 else self._acronym())[:48].strip()
         r = self.r.random()
         if r < 0.58:
             s = self._span(self.r.choice(self.sentences["pt" if r < 0.36 else "en"]).split(), 1, 7)

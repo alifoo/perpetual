@@ -35,6 +35,30 @@ HELD_OUT = (
 )
 
 
+def uneven(strokes: list[np.ndarray], rng: np.random.Generator) -> list[np.ndarray]:
+    """Letters a little wider, taller or higher here than there: no two of a hand are the same."""
+    def wave(steepest: float):
+        long, start = rng.uniform(0.35, 1.6, 2), rng.uniform(0, 6.3, 2)  # in rows; a letter takes about 0.2
+        high = rng.uniform(0, steepest, 2) / 2
+        return lambda x: sum(h * np.sin(6.283 * x / l + s) for h, l, s in zip(high, long, start)), long, high
+    (wide, long, high), (tall, *_), (up, *_) = wave(1.0), wave(0.16), wave(0.03)
+    # The slope of the shift is how much wider: at most a fifth.
+    shift = 0.2 * float(long.min()) / 6.283 / max(float(high.sum()), 0.5)
+    return [np.column_stack([s[:, 0] + shift * wide(s[:, 0]), s[:, 1] * (1 + tall(s[:, 0])) + up(s[:, 0])]).astype(np.float32) for s in strokes]
+
+
+def hide(f: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """A few short stretches of the pen's path blanked, so a letter is known by all its parts."""
+    f = f.copy()
+    for _ in range(int(rng.integers(1, 2 + len(f) // 150))):
+        n = int(rng.integers(3, 11))
+        a = int(rng.integers(0, max(1, len(f) - n)))
+        # Never where a stroke starts: a dot is all in one, and the lift of the pen parts letters.
+        if not f[a : a + n, 3].any() and a > 0:
+            f[a : a + n] = 0
+    return f
+
+
 class Lines(IterableDataset):
     def __init__(self, batch: int, seed: int) -> None:
         self.batch = batch
@@ -61,7 +85,11 @@ class Lines(IterableDataset):
                     strokes = by_people(text, rng, HELD_OUT) if kind < 0.76 else render(text, rng, exclude=HELD_OUT)
                 if rng.random() < 0.15:
                     strokes = skip(strokes, rng)
+                if rng.random() < 0.5:
+                    strokes = uneven(strokes, rng)
                 f = features(strokes)
+                if rng.random() < 0.4:
+                    f = hide(f, rng)
                 y = encode(text)
                 if len(y) == 0 or len(f) < 4 or int(HTR.out_len(torch.tensor(len(f)))) < 2 * len(y) + 1:
                     continue
@@ -195,6 +223,7 @@ def main() -> None:
     ap.add_argument("--resume", default="")
     ap.add_argument("--init", default="", help="start from these weights, with a fresh schedule")
     ap.add_argument("--eval-every", type=int, default=2000)
+    ap.add_argument("--seed", type=int, default=1, help="which lines are written; give each training its own")
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -221,7 +250,7 @@ def main() -> None:
         return args.lr * (0.03 + 0.97 * 0.5 * (1 + math.cos(math.pi * min(1.0, p))))
 
     ctc = torch.nn.CTCLoss(blank=0, zero_infinity=True)
-    loader = DataLoader(Lines(args.batch, seed=1 + start), batch_size=None, num_workers=args.workers,
+    loader = DataLoader(Lines(args.batch, seed=args.seed * 1_000_000 + start), batch_size=None, num_workers=args.workers,
                         persistent_workers=True, prefetch_factor=4)
     sets = {
         "cer_seen": val_set(9001, 200, held_out=False), "cer_new_font": val_set(9002, 300, held_out=True),
@@ -239,13 +268,15 @@ def main() -> None:
             g["lr"] = lr_at(step)
         lp = model(x.to(device), n)
         loss = ctc(lp.transpose(0, 1).cpu(), y, HTR.out_len(n), yl)
+        run_loss += loss.item()
+        # A little doubt kept: the word search needs the second likeliest letter too.
+        loss = loss - 0.02 * -(lp.exp() * lp).sum(-1).mean().cpu()
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         with torch.no_grad():
             torch._foreach_lerp_(list(kept.parameters()), list(model.parameters()), 1 - min(0.9995, (1 + step) / (20 + step)))
-        run_loss += loss.item()
         step += 1
         if step % 200 == 0:
             rec = {"step": step, "loss": run_loss / 200, "lr": lr_at(step), "sec": round(time.time() - t0)}

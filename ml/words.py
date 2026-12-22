@@ -69,8 +69,9 @@ def build(args: tuple[str, str]) -> str:
 def names() -> str:
     known = {l.split("\t")[0] for lang in ("pt", "en") for l in (OUT / f"words-{lang}.txt").read_text().splitlines()}
     lines = [l for l in (HERE / "terms.txt").read_text().splitlines() if l[:1] != "#"]
-    new = sorted({w for l in lines for w in WORD.findall(l.lower()) if len(w) > 1 and set(w) <= LETTERS} - known)
-    (OUT / "words-names.txt").write_text("".join(f"{w}\n" for w in new))
+    # As they are written, TypeScript and mRNA; the first way when there are two.
+    new = {w.lower(): w for l in reversed(lines) for w in reversed(WORD.findall(l)) if len(w) > 1 and set(w.lower()) <= LETTERS and w.lower() not in known}
+    (OUT / "words-names.txt").write_text("".join(f"{new[w]}\n" for w in sorted(new)))
     return f"names: {len(new)}"
 
 

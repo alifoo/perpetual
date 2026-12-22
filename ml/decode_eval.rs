@@ -1,13 +1,13 @@
 //! Letters misread with and without the word search, on the lines of `decode_eval.py`.
 //!
 //!   rustc -O --edition 2021 ml/decode_eval.rs -o ml/data/eval/run
-//!   ml/data/eval/run ml/data/eval src-tauri/resources/words-pt.txt src-tauri/resources/words-en.txt [--grid] [--signs] [--only=notes] [--wrong] [--half=0] [--skip=ml/broken.txt]
+//!   ml/data/eval/run ml/data/eval src-tauri/resources/words-pt.txt src-tauri/resources/words-en.txt [--grid] [--signs] [--only=notes] [--wrong] [--half=0] [--skip=ml/broken.txt] [--names=src-tauri/resources/words-names.txt]
 
 #[allow(dead_code)]
 #[path = "../src-tauri/src/decode.rs"]
 mod decode;
 
-use decode::{decode, Language, List, Tuning, Words};
+use decode::{decode, Language, List, Spellings, Tuning, Words};
 use std::collections::BTreeMap;
 
 const CHARSET: &str = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇ.,;:!?'\"-()/%&+=*#@$<>[]_→←↔↑↓⇒⇔✓☐☑☒★♥⚡•°²³×÷±≈≠≤≥≡~∞√∑∏∫∂∇∝∈∅∀∃∴∵αβγδεθλμπρστφψωΔΩ£€§{}";
@@ -31,6 +31,11 @@ fn greedy(lp: &[Vec<f32>], chars: &[char]) -> String {
     out
 }
 
+/// The app leaves out the spaces at the ends and the doubled ones (`htr.rs`).
+fn tidy(s: String) -> String {
+    s.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 fn edit(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut d: Vec<usize> = (0..=b.len()).collect();
@@ -50,7 +55,7 @@ fn score(lines: &[Line], read: impl Fn(&Line) -> String + Sync) -> (BTreeMap<Str
     let threads = 4;
     let read = &read;
     let texts: Vec<String> = std::thread::scope(|s| {
-        let jobs: Vec<_> = lines.chunks(lines.len().div_ceil(threads)).map(|part| s.spawn(move || part.iter().map(read).collect::<Vec<_>>())).collect();
+        let jobs: Vec<_> = lines.chunks(lines.len().div_ceil(threads)).map(|part| s.spawn(move || part.iter().map(|l| tidy(read(l))).collect::<Vec<_>>())).collect();
         jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
     });
     let mut sums: BTreeMap<String, (usize, usize)> = BTreeMap::new();
@@ -143,11 +148,18 @@ fn main() {
     // --own=file: the person's words, one a line, as the app takes them from the notes.
     let mine = args.iter().find_map(|a| a.strip_prefix("--own=")).map(|f| std::fs::read_to_string(f).unwrap()).unwrap_or_default();
     let own = Words::new(mine.lines().map(|w| (w, 1.0)));
+    // --names=file: the names and terms, as they are written.
+    let names = args.iter().find_map(|a| a.strip_prefix("--names=")).map(|f| std::fs::read_to_string(f).unwrap()).unwrap_or_default();
+    let spellings = Spellings::new(names.lines());
     let (plain, before) = score(&lines, |l| greedy(&l.lp, &chars));
     show("letter by letter", &plain);
     println!("{}", signs(&lines, &before));
     // Tuned on the even lines, reported on the odd ones.
-    let run = |set: &[Line], t: Tuning| score(set, |l| decode(&l.lp, &chars, &language, &own, &t).iter().map(|x| x.0).collect());
+    let run = |set: &[Line], t: Tuning| score(set, |l| {
+        let mut read = decode(&l.lp, &chars, &language, &own, &t);
+        spellings.apply(&mut read);
+        read.iter().map(|x| x.0).collect()
+    });
     let mut best = Tuning::default();
     // --with=unknown=0.01,names=4 tries other weights.
     for (k, v) in args.iter().filter_map(|a| a.strip_prefix("--with=")).flat_map(|a| a.split(',')).filter_map(|p| p.split_once('=')) {
@@ -160,6 +172,7 @@ fn main() {
             "own" => best.own = v,
             "context" => best.context = v,
             "sign" => best.sign = v,
+            "start" => best.start = v,
             "beam" => best.beam = v as usize,
             _ => panic!("no weight called {k}"),
         }

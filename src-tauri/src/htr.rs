@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use tract_onnx::prelude::*;
 
-use crate::decode::{decode, Language, List, Tuning, Words};
+use crate::decode::{decode, Language, List, Spellings, Tuning, Words};
 
 /// The characters the model writes, in its output order after the CTC blank (`ml/synth.py`).
 const CHARSET: &str = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇ.,;:!?'\"-()/%&+=*#@$<>[]_→←↔↑↓⇒⇔✓☐☑☒★♥⚡•°²³×÷±≈≠≤≥≡~∞√∑∏∫∂∇∝∈∅∀∃∴∵αβγδεθλμπρστφψωΔΩ£€§{}";
@@ -151,12 +151,17 @@ fn language(dir: &Path) -> &'static Language {
     })
 }
 
-/// The words the reader prefers beyond the two languages, set by `ink_words`.
-static OWN: Mutex<Option<Arc<Words>>> = Mutex::new(None);
+/// The words the reader prefers beyond the two languages, and how they are written, set by `ink_words`.
+static OWN: Mutex<Option<Arc<(Words, Spellings)>>> = Mutex::new(None);
 
-fn own(dir: &Path) -> Arc<Words> {
+fn own(dir: &Path) -> Arc<(Words, Spellings)> {
     let mut own = OWN.lock().unwrap_or_else(|e| e.into_inner());
-    own.get_or_insert_with(|| Arc::new(own_words(&[], &names_and_terms(dir), language(dir)))).clone()
+    own.get_or_insert_with(|| Arc::new(learn(&[], &names_and_terms(dir), language(dir)))).clone()
+}
+
+fn learn(names: &[String], words: &[String], language: &Language) -> (Words, Spellings) {
+    let new = words.iter().map(String::as_str).filter(|w| !language.knows(w));
+    (own_words(names, words, language), Spellings::new(new))
 }
 
 /// Names and terms neither language has (`ml/words.py`).
@@ -188,7 +193,9 @@ pub fn read(dir: &Path, strokes: &[Vec<f64>], baseline: f64, row_h: f64) -> Resu
     }
     let lp = run(&dir.join(MODEL_FILE), &feats)?;
     let chars: Vec<char> = CHARSET.chars().collect();
-    let decoded = decode(&lp, &chars, language(dir), &own(dir), &Tuning::default());
+    let own = own(dir);
+    let mut decoded = decode(&lp, &chars, language(dir), &own.0, &Tuning::default());
+    own.1.apply(&mut decoded);
     // Collapse runs of spaces and trim, keeping each character's frame.
     let mut kept: Vec<(char, usize)> = Vec::new();
     for (c, f) in decoded {
@@ -231,8 +238,8 @@ pub async fn ink_words(app: tauri::AppHandle, names: Vec<String>, words: Vec<Str
     tokio::task::spawn_blocking(move || {
         let mut all = names_and_terms(&dir);
         all.extend(words);
-        let words = own_words(&names, &all, language(&dir));
-        *OWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(words));
+        let learned = learn(&names, &all, language(&dir));
+        *OWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(learned));
     })
     .await
     .map_err(|e| e.to_string())
