@@ -146,7 +146,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: rustup target add ${{ matrix.target }}
-      - run: .github/check-update.sh ${{ matrix.target }}
+      # Two builds: only a release waits for them to be optimized like the installers people get.
+      - run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=1
+          fi
+          .github/check-update.sh ${{ matrix.target }}
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
