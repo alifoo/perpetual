@@ -368,6 +368,16 @@ pub fn run() {
         .manage(OpenedFiles(Mutex::new(Vec::new())))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            if let Some(file) = std::env::args().find_map(|a| a.strip_prefix("--read=").map(PathBuf::from)) {
+                let read = htr::read_rows(app.handle(), &file);
+                if let Err(e) = &read {
+                    eprintln!("{e}");
+                }
+                std::process::exit(read.is_err() as i32);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             read_file,
             write_file,

@@ -231,6 +231,22 @@ pub async fn ink_read(app: tauri::AppHandle, strokes: Vec<Vec<f64>>, baseline: f
     tokio::task::spawn_blocking(move || read(&dir, &strokes, baseline, row_h)).await.map_err(|e| e.to_string())?
 }
 
+/// `perpetual --read=rows.json` reads rows of strokes (as in `tests/features.json`) with the model
+/// the app was installed with, and writes the text beside the file, a row a line.
+pub fn read_rows(app: &tauri::AppHandle, file: &Path) -> Result<(), String> {
+    let dir = resources(app)?;
+    let raw = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let mut text = String::new();
+    for row in rows {
+        let strokes: Vec<Vec<f64>> = serde_json::from_value(row["strokes"].clone()).map_err(|e| e.to_string())?;
+        let number = |key: &str| row[key].as_f64().ok_or_else(|| format!("a row has no {key}"));
+        text += &read(&dir, &strokes, number("baseline")?, number("row_h")?)?.text;
+        text.push('\n');
+    }
+    std::fs::write(file.with_extension("txt"), text).map_err(|e| e.to_string())
+}
+
 /// Teaches the reader the person's own words: the names of the notes, and words written in them.
 #[tauri::command]
 pub async fn ink_words(app: tauri::AppHandle, names: Vec<String>, words: Vec<String>) -> Result<(), String> {
