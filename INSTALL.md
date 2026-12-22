@@ -2,7 +2,7 @@
 
 ## macOS
 
-1. Download the file for your Mac: [Apple silicon](https://github.com/alifoo/perpetual/releases/download/v0.2.0/Perpetual_0.2.0_aarch64.dmg) (M1 or later) or [Intel](https://github.com/alifoo/perpetual/releases/download/v0.2.0/Perpetual_0.2.0_x64.dmg). The Apple menu, About This Mac, says which one you have.
+1. Download the file for your Mac: [Apple silicon](https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_aarch64.dmg) (M1 or later) or [Intel](https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_x64.dmg). The Apple menu, About This Mac, says which one you have.
 2. Open the file and drag Perpetual to Applications.
 3. The app isn't signed by Apple yet, so the first time you open it macOS says it can't check it for malicious software. Click Done, then open System Settings, Privacy & Security, scroll down to the message about Perpetual and click Open Anyway.
 
@@ -16,23 +16,23 @@
 
 ## Windows
 
-1. Download [the installer](https://github.com/alifoo/perpetual/releases/download/v0.2.0/Perpetual_0.2.0_x64-setup.exe) (Windows 10 or 11, 64-bit) and open it.
+1. Download [the installer](https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_x64-setup.exe) (Windows 10 or 11, 64-bit) and open it.
 2. The app isn't signed yet, so Windows may show "Windows protected your PC". Click More info, then Run anyway.
 3. Open Perpetual from the Start menu and choose a folder of notes.
 
 ## Linux
 
-On Ubuntu 22.04, Debian 12 or later, download [the .deb](https://github.com/alifoo/perpetual/releases/download/v0.2.0/Perpetual_0.2.0_amd64.deb) and install it:
+On Ubuntu 22.04, Debian 12 or later, download [the .deb](https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_amd64.deb) and install it:
 
 ```sh
-sudo apt install ./Perpetual_0.2.0_amd64.deb
+sudo apt install ./Perpetual_0.2.1_amd64.deb
 ```
 
-On other systems, download [the AppImage](https://github.com/alifoo/perpetual/releases/download/v0.2.0/Perpetual_0.2.0_amd64.AppImage), make it executable and run it. It needs FUSE 2 (`libfuse2` on most distributions).
+On other systems, download [the AppImage](https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_amd64.AppImage), make it executable and run it. It needs FUSE 2 (`libfuse2` on most distributions).
 
 ```sh
-chmod +x Perpetual_0.2.0_amd64.AppImage
-./Perpetual_0.2.0_amd64.AppImage
+chmod +x Perpetual_0.2.1_amd64.AppImage
+./Perpetual_0.2.1_amd64.AppImage
 ```
 
 ## Updating

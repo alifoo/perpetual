@@ -26,11 +26,11 @@
       </header>
       <main class="sheet">
         <h1>Install</h1>
-        <p class="updated">Version 0.2.0</p>
+        <p class="updated">Version 0.2.1</p>
 
         <h2 id="macos">macOS</h2>
         <ol>
-          <li>Download the file for your Mac: <a href="https://github.com/alifoo/perpetual/releases/download/v0.2.0/Perpetual_0.2.0_aarch64.dmg">Apple silicon</a> (M1 or later) or <a href="https://github.com/alifoo/perpetual/releases/download/v0.2.0/Perpetual_0.2.0_x64.dmg">Intel</a>. The Apple menu, About This Mac, says which one you have.</li>
+          <li>Download the file for your Mac: <a href="https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_aarch64.dmg">Apple silicon</a> (M1 or later) or <a href="https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_x64.dmg">Intel</a>. The Apple menu, About This Mac, says which one you have.</li>
           <li>Open the file and drag Perpetual to Applications.</li>
           <li>The app isn't signed by Apple yet, so the first time you open it macOS says it can't check it. Click Done, then open System Settings, Privacy &amp; Security, scroll to the message about Perpetual and click Open Anyway. Or run this in Terminal:
             <pre><code>xattr -dr com.apple.quarantine /Applications/Perpetual.app</code></pre>
@@ -40,17 +40,17 @@
 
         <h2 id="windows">Windows</h2>
         <ol>
-          <li>Download <a href="https://github.com/alifoo/perpetual/releases/download/v0.2.0/Perpetual_0.2.0_x64-setup.exe">the installer</a> (Windows 10 or 11, 64-bit) and open it.</li>
+          <li>Download <a href="https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_x64-setup.exe">the installer</a> (Windows 10 or 11, 64-bit) and open it.</li>
           <li>The app isn't signed yet, so Windows may show "Windows protected your PC". Click More info, then Run anyway.</li>
           <li>Open Perpetual from the Start menu and choose a folder of notes.</li>
         </ol>
 
         <h2 id="linux">Linux</h2>
-        <p>On Ubuntu 22.04, Debian 12 or later, download <a href="https://github.com/alifoo/perpetual/releases/download/v0.2.0/Perpetual_0.2.0_amd64.deb">the .deb</a> and install it:</p>
-        <pre><code>sudo apt install ./Perpetual_0.2.0_amd64.deb</code></pre>
-        <p>On other systems, download <a href="https://github.com/alifoo/perpetual/releases/download/v0.2.0/Perpetual_0.2.0_amd64.AppImage">the AppImage</a> and run it. It needs FUSE 2 (<code>libfuse2</code> on most distributions).</p>
-        <pre><code>chmod +x Perpetual_0.2.0_amd64.AppImage
-./Perpetual_0.2.0_amd64.AppImage</code></pre>
+        <p>On Ubuntu 22.04, Debian 12 or later, download <a href="https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_amd64.deb">the .deb</a> and install it:</p>
+        <pre><code>sudo apt install ./Perpetual_0.2.1_amd64.deb</code></pre>
+        <p>On other systems, download <a href="https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_amd64.AppImage">the AppImage</a> and run it. It needs FUSE 2 (<code>libfuse2</code> on most distributions).</p>
+        <pre><code>chmod +x Perpetual_0.2.1_amd64.AppImage
+./Perpetual_0.2.1_amd64.AppImage</code></pre>
 
         <h2>Updating</h2>
         <p>From 0.2.1 on, Perpetual updates itself. It looks for a new version when it opens and every six hours, downloads it in the background and installs it when you quit. "Restart to update" at the bottom of the window installs it right away. The <code>.deb</code> waits for that click, because the system asks for your password. You can turn updates off in Settings, About.</p>
