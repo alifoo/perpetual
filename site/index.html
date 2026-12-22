@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Perpetual: a notebook for a lifetime of learning</title>
-    <meta name="description" content="Perpetual turns what you write by hand into notes you can search, link and edit, kept as plain files on your own device." />
+    <title>Perpetual: handwritten notes you can search and link</title>
+    <meta name="description" content="Perpetual is a notebook for handwritten notes. What you write by hand becomes text you can search, link and edit, in plain Markdown files on your own device." />
     <link rel="canonical" href="https://tryperpetual.app/" />
     <meta property="og:site_name" content="Perpetual" />
-    <meta property="og:title" content="Perpetual: a notebook for a lifetime of learning" />
-    <meta property="og:description" content="Perpetual turns what you write by hand into notes you can search, link and edit, kept as plain files on your own device." />
+    <meta property="og:title" content="Perpetual: handwritten notes you can search and link" />
+    <meta property="og:description" content="Perpetual is a notebook for handwritten notes. What you write by hand becomes text you can search, link and edit, in plain Markdown files on your own device." />
     <meta property="og:image" content="https://tryperpetual.app/app-light.png" />
     <meta property="og:url" content="https://tryperpetual.app/" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -27,8 +27,8 @@
       </header>
       <main>
         <section class="hero">
-          <h1>A notebook for a lifetime of learning.</h1>
-          <p class="lede">Write by hand, and Perpetual turns each line into text you can search, link and edit.</p>
+          <h1>Handwritten notes you can search and link.</h1>
+          <p class="lede">Write on a page beside your note. Perpetual reads each line as you go and keeps it as text, in a plain Markdown file on your own device.</p>
           <div class="get">
             <a class="download" href="https://github.com/alifoo/perpetual/releases/download/v0.2.2/Perpetual_0.2.2_aarch64.dmg" data-windows="https://github.com/alifoo/perpetual/releases/download/v0.2.2/Perpetual_0.2.2_x64-setup.exe" data-linux="https://github.com/alifoo/perpetual/releases/download/v0.2.2/Perpetual_0.2.2_amd64.deb" data-android="https://github.com/alifoo/perpetual/releases/download/v0.2.2/Perpetual_0.2.2_android.apk">Download for Mac</a>
             <p class="get-note">Version 0.2.2, free and <a href="https://github.com/alifoo/perpetual">open source</a>. <a href="/install/">How to install</a>.</p>
@@ -42,22 +42,87 @@
             </div>
           </div>
         </section>
+        <section class="rows">
+          <article class="row">
+            <div class="row-text">
+              <h2>Write by hand, get text</h2>
+              <p>Use a pen, a finger or a mouse, in English or Portuguese. Arrows, Greek letters and the signs of math are read too. Start a line with a dot or a box and it becomes a list or a task.</p>
+            </div>
+            <div class="crop">
+              <img class="shot-light" src="/write-light.webp" width="1800" height="840" loading="lazy" alt="A note about photosynthesis on the left and its page on the right. Four lines written by hand on the page, one with a dot, one with a box and one with an arrow, are text in the note." />
+              <img class="shot-dark" src="/write-dark.webp" width="1800" height="840" loading="lazy" alt="A note about photosynthesis on the left and its page on the right. Four lines written by hand on the page, one with a dot, one with a box and one with an arrow, are text in the note." />
+            </div>
+          </article>
+          <article class="row">
+            <div class="row-text">
+              <h2>Find what you wrote</h2>
+              <p>Your handwriting is text in the note, so search goes through it together with everything you typed.</p>
+            </div>
+            <div class="crop">
+              <img class="shot-light" src="/search-light.webp" width="1800" height="944" loading="lazy" alt="A search for the word sugar. Two of the lines it found were written by hand on the page beside it." />
+              <img class="shot-dark" src="/search-dark.webp" width="1800" height="944" loading="lazy" alt="A search for the word sugar. Two of the lines it found were written by hand on the page beside it." />
+            </div>
+          </article>
+          <article class="row">
+            <div class="row-text">
+              <h2>Link your notes</h2>
+              <p>Put a note's name in [[double brackets]] and it becomes a link. The graph shows how your notes connect, and renaming a note updates the links to it.</p>
+            </div>
+            <div class="crop">
+              <img class="shot-light" src="/graph-light.webp" width="1140" height="788" loading="lazy" alt="A graph of linked notes, with names such as Light, Photosynthesis, Cell, Energy and Gravity." />
+              <img class="shot-dark" src="/graph-dark.webp" width="1140" height="788" loading="lazy" alt="A graph of linked notes, with names such as Light, Photosynthesis, Cell, Energy and Gravity." />
+            </div>
+          </article>
+          <article class="row">
+            <div class="row-text">
+              <h2>Draw on the same page</h2>
+              <p>Sketches stay drawings, on the line where you made them, and you can open one later to change it. Hold the pen still at the end of a stroke to straighten it.</p>
+            </div>
+            <div class="crop">
+              <img class="shot-light" src="/draw-light.webp" width="1280" height="1180" loading="lazy" alt="A page with two lines written by hand and a drawing of a pendulum under them." />
+              <img class="shot-dark" src="/draw-dark.webp" width="1280" height="1180" loading="lazy" alt="A page with two lines written by hand and a drawing of a pendulum under them." />
+            </div>
+          </article>
+        </section>
         <section class="features">
           <article class="feature">
-            <span class="dot orange"></span>
-            <h2>Write by hand</h2>
-            <p>Use a pen, a finger or a mouse. Words become text, and drawings stay drawings.</p>
+            <h2>Your files</h2>
+            <p>On a computer you choose the folder. Notes are .md files and drawings are .svg files beside them, so other apps can open them too. There's no account.</p>
           </article>
           <article class="feature">
-            <span class="dot blue"></span>
             <h2>Read on your device</h2>
-            <p>Your handwriting is read offline, in English and Portuguese, and never leaves your device to be read.</p>
+            <p>The model that reads your handwriting comes with the app and works offline. It prefers words you already use in your notes.</p>
           </article>
           <article class="feature">
-            <span class="dot fog"></span>
-            <h2>Yours to keep</h2>
-            <p>Your notes are plain files on your own device, and you don't need an account.</p>
+            <h2>Equations</h2>
+            <p>Write LaTeX in a note and the equation shows in the note and on the handwriting page.</p>
           </article>
+          <article class="feature">
+            <h2>A steadier pen</h2>
+            <p>The brush takes the shake out of your lines, and pen pressure sets how thick they are.</p>
+          </article>
+          <article class="feature">
+            <h2>What you already have</h2>
+            <p>Open a folder of Markdown files as it is. PDFs, images, audio, video and canvases open in tabs.</p>
+          </article>
+          <article class="feature">
+            <h2>Learning, if you want it</h2>
+            <p>On a computer, an AI can map what your notes cover, suggest links and ask you questions about them. It's off until you turn it on.</p>
+          </article>
+        </section>
+        <section class="faq">
+          <h2>Questions</h2>
+          <dl>
+            <div><dt>Is it free?</dt><dd>Yes. The app is free and <a href="https://github.com/alifoo/perpetual">open source</a>.</dd></div>
+            <div><dt>Do I need a pen tablet?</dt><dd>No. A mouse works on a computer and a finger works on a tablet. A pen gives you pressure.</dd></div>
+            <div><dt>What if it reads a word wrong?</dt><dd>Fix it in the note, like any other text.</dd></div>
+            <div><dt>Can I use it on two computers?</dt><dd>Yes, by syncing through a private GitHub repository of yours. The tablet app has no sync yet.</dd></div>
+            <div><dt>What does it run on?</dt><dd>macOS, Windows, Linux and Android tablets. The <a href="/install/">install guide</a> covers each one.</dd></div>
+          </dl>
+        </section>
+        <section class="last">
+          <a class="download" href="https://github.com/alifoo/perpetual/releases/download/v0.2.2/Perpetual_0.2.2_aarch64.dmg" data-windows="https://github.com/alifoo/perpetual/releases/download/v0.2.2/Perpetual_0.2.2_x64-setup.exe" data-linux="https://github.com/alifoo/perpetual/releases/download/v0.2.2/Perpetual_0.2.2_amd64.deb" data-android="https://github.com/alifoo/perpetual/releases/download/v0.2.2/Perpetual_0.2.2_android.apk">Download for Mac</a>
+          <p class="get-note">Version 0.2.2. <a href="/install/">How to install</a>.</p>
         </section>
       </main>
       <footer>

@@ -81,12 +81,6 @@ header { display: flex; align-items: center; justify-content: space-between; hei
 .hero { text-align: center; padding: 72px 0 48px; }
 h1 { font-size: clamp(34px, 6vw, 60px); line-height: 1.08; letter-spacing: -0.02em; font-weight: 750; margin: 0 auto 20px; max-width: 17ch; }
 .lede { font-size: clamp(16px, 2.2vw, 19px); color: var(--muted); max-width: 34em; margin: 0 auto 30px; }
-.pill {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 5px 16px; text-align: left;
-  border: 1px solid var(--pill-line); border-radius: 16px; background: var(--pill-bg); color: var(--pill-ink);
-  font-size: 14px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 1px 2px rgb(0 0 0 / 0.12);
-}
-.pill::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 38% 30%, #e6f2ff, #5ea4f2 50%, #1f62c4); }
 
 .get { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .download {
@@ -113,14 +107,28 @@ h1 { font-size: clamp(34px, 6vw, 60px); line-height: 1.08; letter-spacing: -0.02
 .shot-dark, :root[data-theme="dark"] .shot-light { display: none !important; }
 :root[data-theme="dark"] .shot-dark { display: block !important; }
 
-.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; padding: 72px 0 96px; }
-.feature { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 22px 22px 24px; box-shadow: var(--card-shadow); }
-.feature h2 { font-size: 17px; margin: 0 0 8px; letter-spacing: -0.01em; }
+/* What it does: a few lines beside a picture of the app, the picture on alternate sides */
+.rows { display: grid; gap: 88px; padding: 112px 0 104px; }
+.row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: center; }
+.row:nth-child(even) { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.row:nth-child(even) .row-text { order: 2; }
+.row h2 { font-size: clamp(24px, 3vw, 32px); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 12px; }
+.row p { margin: 0; color: var(--muted); font-size: 17px; max-width: 30em; }
+.crop { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--paper); box-shadow: var(--shadow); }
+.crop img { display: block; width: 100%; height: auto; }
+
+.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px 40px; padding: 48px 40px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--card-shadow); }
+.feature h2 { font-size: 17px; margin: 0 0 6px; letter-spacing: -0.01em; }
 .feature p { margin: 0; color: var(--muted); font-size: 15px; }
-.dot { display: block; width: 14px; height: 14px; border-radius: 50%; margin-bottom: 14px; }
-.dot.blue { background: radial-gradient(circle at 38% 30%, #e6f2ff, #5ea4f2 50%, #1f62c4); }
-.dot.orange { background: radial-gradient(circle at 38% 30%, #fff0dc, #ffa23a 50%, #e06a00); }
-.dot.fog { border: 1.5px dashed var(--accent); }
+
+.faq { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; padding: 104px 0 88px; }
+.faq h2 { font-size: clamp(24px, 3vw, 32px); line-height: 1.15; letter-spacing: -0.02em; margin: 0; }
+.faq dl { margin: 0; }
+.faq dl > div { padding: 18px 0; border-top: 1px solid var(--line); }
+.faq dl > div:first-child { padding-top: 0; border-top: 0; }
+.faq dt { font-weight: 700; }
+.faq dd { margin: 4px 0 0; color: var(--muted); }
+.last { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0 0 96px; }
 
 /* Text pages: a sheet of paper on the desk */
 .sheet {
@@ -145,12 +153,16 @@ footer a { color: var(--muted); text-decoration: none; }
 footer a:hover { color: var(--ink); }
 
 @media (max-width: 760px) {
-  .hero { padding: 40px 0 24px; }
-  .pill { font-size: 13px; }
+  .hero { padding: 40px 0 0; }
   .shot { margin-top: 36px; }
   .window-bar { height: 18px; gap: 5px; padding: 0 8px; }
   .window-bar span { width: 8px; height: 8px; }
-  .features { grid-template-columns: 1fr; padding: 48px 0 64px; }
+  .rows { gap: 56px; padding: 64px 0; }
+  .row, .row:nth-child(even), .faq { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .row:nth-child(even) .row-text { order: 0; }
+  .features { grid-template-columns: 1fr; gap: 26px; padding: 26px 22px; }
+  .faq { padding: 64px 0; }
+  .last { padding-bottom: 64px; }
   .sheet { padding: 32px 22px 36px; margin-top: 12px; }
 }
 .sheet h1 + .lead { margin-top: 16px; }
