@@ -460,9 +460,8 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       p.textContent = "Perpetual. A notebook for a lifetime of learning. Opens notes, canvases, bases, images, audio, video and PDF.";
       void getVersion().then((v) => (p.textContent = `Perpetual ${v}. A notebook for a lifetime of learning. Opens notes, canvases, bases, images, audio, video and PDF.`));
       content.append(p);
-      if (isMobile) return;
       content.append(
-        item("Update automatically", "A new version is downloaded in the background and goes in when you quit.", toggle(settings.updates, (v) => {
+        item("Update automatically", `A new version is downloaded in the background and goes in when you ${isMobile ? "leave the app. Android asks you to allow it once" : "quit"}.`, toggle(settings.updates, (v) => {
           settings.updates = v;
           actions.updatesChanged();
         })),

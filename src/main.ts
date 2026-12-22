@@ -11,7 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { message, open } from "@tauri-apps/plugin-dialog";
+import { ask, message, open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { aiEnabled, testAi } from "./ai";
 import { createDock } from "./dock";
@@ -530,7 +530,7 @@ function renderStatus() {
     const { version, on_quit } = updateState.ready;
     const s = document.createElement("div");
     s.className = "status-bar-item update-status";
-    s.textContent = "Restart to update";
+    s.textContent = isMobile ? `Update to ${version}` : "Restart to update";
     s.title = `Perpetual ${version} is downloaded. ${on_quit ? "It goes in when you quit, or now if you click." : "Click to install it. Your system may ask for your password."}`;
     s.onclick = () => void restartNow();
     bar.append(s);
@@ -1233,6 +1233,14 @@ startSync({
 onSyncChange(() => renderStatus());
 
 async function restartNow() {
+  // The system closes the app to update it and doesn't open it again.
+  if (isMobile) {
+    const { version, allowed } = updateState.ready ?? { version: "", allowed: true };
+    const now = allowed
+      ? `Perpetual closes to install ${version}. Open it again in a few seconds.`
+      : "Android asks once if Perpetual may install its updates. Allow it on the next screen and come back. After that, new versions go in by themselves when you leave the app.";
+    if (!(await ask(now, { title: "Update Perpetual", kind: "info", okLabel: "Continue", cancelLabel: "Not now" }))) return;
+  }
   await saveEverything();
   await restartToUpdate().catch((e) => message(String(e), { title: "Could not update", kind: "error" }));
 }

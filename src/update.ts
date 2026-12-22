@@ -3,9 +3,10 @@ import { isMobile } from "./keys";
 import { settings } from "./settings";
 
 // The app updates itself (update.rs): a newer version is downloaded while the person works and goes
-// in when the app quits. The status bar only offers to restart sooner.
+// in when the app quits. The status bar only offers to restart sooner. On a tablet it goes in when
+// the person leaves the app, once they have let Android install its updates.
 
-export type Ready = { version: string; on_quit: boolean };
+export type Ready = { version: string; on_quit: boolean; allowed: boolean };
 
 export const updateState = { ready: null as Ready | null, checking: false };
 const listeners = new Set<() => void>();
@@ -15,15 +16,16 @@ const FIRST = 5_000;
 const EVERY = 6 * 60 * 60_000;
 
 /** Looks for a newer version and downloads it; returns a line for the person. */
-export async function checkForUpdate(): Promise<string> {
+export async function checkForUpdate(asked = true): Promise<string> {
   if (updateState.checking) return "Already checking.";
   updateState.checking = true;
   try {
-    updateState.ready = await invoke<Ready | null>("update_check");
+    updateState.ready = await invoke<Ready | null>("update_check", { asked });
     listeners.forEach((fn) => fn());
     const r = updateState.ready;
     if (!r) return "You have the latest version.";
-    return r.on_quit ? `Perpetual ${r.version} is ready. It goes in when you quit.` : `Perpetual ${r.version} is ready to install.`;
+    if (!r.on_quit) return `Perpetual ${r.version} is ready to install.`;
+    return `Perpetual ${r.version} is ready. It goes in when you ${isMobile ? "leave the app" : "quit"}.`;
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
   } finally {
@@ -42,9 +44,8 @@ export async function forgetUpdate() {
 export const restartToUpdate = () => invoke("update_restart");
 
 export function startUpdates() {
-  if (isMobile) return;
   const tick = () => {
-    if (settings.updates) void checkForUpdate();
+    if (settings.updates) void checkForUpdate(false);
   };
   setTimeout(tick, FIRST);
   setInterval(tick, EVERY);

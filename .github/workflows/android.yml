@@ -44,17 +44,29 @@ jobs:
       - name: Build
         run: |
           export NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          pnpm tauri android build --apk --target ${{ matrix.target }}
-          find src-tauri/gen/android/app/build/outputs -name '*.apk' | xargs ls -l
-      # Android only installs a new version over the old one when both have the same key. Without the
-      # secret (a fork) the key is made for this run, which is enough to try the app.
+          mkdir built
+          build() {
+            pnpm tauri android build --apk --target ${{ matrix.target }} --config "$2"
+            mv "$(find src-tauri/gen/android/app/build/outputs -name '*.apk' | head -1)" "built/$1.apk"
+          }
+          if [ ${{ matrix.abi }} = arm64 ]; then
+            build perpetual-arm64 '{}'
+          else
+            # Only for the emulator: looks for updates on this machine, and has a newer version to find.
+            export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+            sed -i 's/\["usesCleartextTraffic"\] = "false"/["usesCleartextTraffic"] = "true"/' src-tauri/gen/android/app/build.gradle.kts
+            here='"plugins":{"updater":{"endpoints":["http://127.0.0.1:8899/latest.json"]}}'
+            build perpetual-x86_64 "{$here}"
+            build newer-x86_64 "{$here,\"version\":\"99.0.0\"}"
+          fi
+      # Android only installs a new version over the old one when both have the same key. The app for
+      # the emulator, and any app built without the secret (a fork), gets one made for this run.
       - name: Sign
         env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE: ${{ matrix.abi == 'arm64' && secrets.ANDROID_KEYSTORE || '' }}
           PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          apk=$(find src-tauri/gen/android/app/build/outputs -name '*.apk' | head -1)
           keys=$RUNNER_TEMP/keys.p12
           if [ -n "$KEYSTORE" ]; then
             base64 -d <<< "$KEYSTORE" > "$keys"
@@ -63,18 +75,20 @@ jobs:
             keytool -genkeypair -storetype PKCS12 -keystore "$keys" -storepass android -alias perpetual -keyalg RSA -keysize 2048 -validity 365 -dname CN=Perpetual
           fi
           export PASSWORD
-          "$tools/zipalign" -P 16 -f 4 "$apk" aligned.apk
-          "$tools/apksigner" sign --ks "$keys" --ks-key-alias perpetual --ks-pass env:PASSWORD --out perpetual-${{ matrix.abi }}.apk aligned.apk
+          for apk in built/*.apk; do
+            "$tools/zipalign" -P 16 -f 4 "$apk" aligned.apk
+            "$tools/apksigner" sign --ks "$keys" --ks-key-alias perpetual --ks-pass env:PASSWORD --out "$apk" aligned.apk
+            "$tools/apksigner" verify --print-certs "$apk" | grep SHA-256
+            "$tools/aapt" dump badging "$apk" | grep -E "^package|sdkVersion|targetSdk|native-code"
+          done
           rm "$keys"
-          "$tools/apksigner" verify --print-certs perpetual-${{ matrix.abi }}.apk | grep SHA-256
-          "$tools/aapt" dump badging perpetual-${{ matrix.abi }}.apk | grep -E "^package|sdkVersion|targetSdk|native-code"
-          ls -l perpetual-*.apk
+          ls -l built
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-${{ matrix.abi }}
           if-no-files-found: error
-          path: perpetual-*.apk
+          path: built/*.apk
 
   tablet:
     needs: apk
@@ -107,7 +121,7 @@ jobs:
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
           cores: 4
           ram-size: 4096M
-          script: python3 .github/check-android.py perpetual-x86_64.apk
+          script: python3 .github/check-android.py perpetual-x86_64.apk newer-x86_64.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

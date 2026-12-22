@@ -1,14 +1,20 @@
 """Installs the app on the connected Android device and uses it as a person would.
 
-check-android.py <app.apk> : leaves the pictures in tablet-*.png and the device's log in tablet.log.
+check-android.py <app.apk> <newer.apk> : leaves the pictures in tablet-*.png and the device's log in
+tablet.log. Both look for updates at http://127.0.0.1:8899/latest.json.
 """
 
+import functools
+import http.server
 import json
 import re
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 APP = "app.tryperpetual"
 NOTES = f"/sdcard/Android/data/{APP}/files/Documents/Notes"
@@ -75,7 +81,7 @@ def middle(b):
 
 
 def tap(name):
-    b = wait_for(f"“{name}” on the screen", lambda: find(name), 30)
+    b = wait_for(f"“{name}” on the screen", lambda: find(name), 60)
     if b:
         x, y = middle(b)
         shell(f"input tap {x} {y}")
@@ -89,29 +95,15 @@ def write(row, page, rows_down, pen):
     left, base = 40, data["baseline"]
     at = lambda x, y: (page[0] + (left + (x - left) * 2) * k, page[1] + (base + (y - base) * 2 + rows_down * ROW_H) * k)
     strokes = [[at(x, y) for x, y in zip(s[0::4], s[1::4])] for s in data["strokes"]]
-    if pen:
-        lines = []
-        for s in strokes:
-            for i, (x, y) in enumerate(s):
-                lines.append(f"input stylus motionevent {'MOVE' if i else 'DOWN'} {x:.1f} {y:.1f}")
-            lines.append(f"input stylus motionevent UP {s[-1][0]:.1f} {s[-1][1]:.1f}")
-        command = "sh /data/local/tmp/write"
-    else:
-        lines, now = [], 1000
-        for s in strokes:
-            down = now
-            for i, (x, y) in enumerate([*s, s[-1]]):
-                action = 0 if i == 0 else 1 if i == len(s) else 2
-                lines += [f"DispatchPointer({down},{now},{action},{x:.1f},{y:.1f},0.5,1.0,0,1.0,1.0,0,0)", "UserWait(8)"]
-                now += 8
-            lines.append("UserWait(120)")
-            now += 120
-        lines = ["type= raw events", f"count= {len(lines)}", "speed= 1.0", "start data >>", *lines]
-        command = "monkey -f /data/local/tmp/write 1"
+    touch = f"input {'stylus' if pen else 'touchscreen'} motionevent"
+    lines = []
+    for s in strokes:
+        lines += [f"{touch} {'MOVE' if i else 'DOWN'} {x:.1f} {y:.1f}" for i, (x, y) in enumerate(s)]
+        lines.append(f"{touch} UP {s[-1][0]:.1f} {s[-1][1]:.1f}")
     open("write.txt", "w").write("\n".join(lines) + "\n")
     adb("push", "write.txt", "/data/local/tmp/write")
     start = time.time()
-    out = shell(command, timeout=240)
+    out = shell("sh /data/local/tmp/write", timeout=240)
     print(f"wrote “{data['text']}” in {time.time() - start:.1f} s", out[-200:] if "rror" in out else "")
 
 
@@ -119,7 +111,7 @@ def note(name="Untitled"):
     return shell(f"cat {NOTES}/{name}.md 2>/dev/null")
 
 
-def main(apk):
+def main(apk, newer):
     # The same page with a quarter of the pixels: the emulator draws without a graphics card.
     shell("wm size 1280x800; wm density 160")
     print(adb("install", "-r", apk, timeout=180).decode().strip())
@@ -136,7 +128,7 @@ def main(apk):
         wait_for("a finger's “amor” in the note's file", lambda: "amor" in note(), 40)
         picture("3-finger")
         write(1, page, 2, pen=True)
-        wait_for("the pen's “reunião” in the note's file", lambda: "reuni" in note(), 40)
+        wait_for("the pen's “reunião às 10h” in the note's file", lambda: "reunião às 10h" in note(), 40)
         picture("4-pen")
         before = note()
         x, y = middle(page)
@@ -147,7 +139,9 @@ def main(apk):
         print(shell(f"ls -R {NOTES}"))
 
     # A long press on a note, and back.
-    b = next((b for n, b in reversed(screen()) if n == "Untitled"), None)
+    names = screen()
+    after = next((i for i, (n, _) in enumerate(names) if n == "Collapse all"), 0)
+    b = next((b for n, b in names[after:] if n == "Untitled"), None)
     if check(bool(b), "the note in the files"):
         x, y = middle(b)
         shell(f"input swipe {x} {y} {x} {y} 900")
@@ -186,16 +180,87 @@ def main(apk):
         shell("input keyevent 4")
         time.sleep(1.5)
     check(APP not in shell("dumpsys window | grep mCurrentFocus"), "back leaves the app")
+    updates(apk, newer)
+
+
+def version():
+    return shell(f"dumpsys package {APP} | grep -m1 versionName").removeprefix("versionName=")
+
+
+def start():
+    shell(f"am force-stop {APP}")
+    shell(f"am start -W -n {APP}/.MainActivity")
+
+
+def updates(apk, newer):
+    """The app finds the newer version, and takes it the two ways it can."""
+    old, kept = version(), note()
+    folder = Path(tempfile.mkdtemp())
+    (folder / "newer.apk").write_bytes(Path(newer).read_bytes())
+    serve = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(folder))
+    threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 8899), serve).serve_forever, daemon=True).start()
+    adb("reverse", "tcp:8899", "tcp:8899")
+    offer = lambda v: (folder / "latest.json").write_text(
+        json.dumps({"version": v, "platforms": {"android-x86_64": {"signature": "", "url": "http://127.0.0.1:8899/newer.apk"}}})
+    )
+    # The emulator's connection counts as paid by use, and the app would wait for another one.
+    shell("cmd wifi set-metered-network AndroidWifi false")
+    shell("cmd netpolicy set metered-network AndroidWifi false")
+
+    offer(old)
+    start()
+    tap("Settings")
+    tap("About")
+    tap("Check now")
+    wait_for("“You have the latest version.”", lambda: find("You have the latest version."), 30)
+    picture("9-about")
+
+    # Allowed once: it goes in when the person leaves the app.
+    offer("99.0.0")
+    shell(f"appops set {APP} REQUEST_INSTALL_PACKAGES allow")
+    start()
+    if wait_for("the newer version to be downloaded", lambda: find("Update to 99.0.0"), 90):
+        picture("10-update")
+        shell("input keyevent 3")
+        wait_for("the newer version in place after leaving the app", lambda: version() == "99.0.0", 60)
+        check(note() == kept, "the notes are the same")
+        start()
+        wait_for("the newer version to open on the page", lambda: find("Handwriting page"), 60)
+        picture("11-newer")
+
+    # From the start, before it was allowed.
+    adb("uninstall", APP)
+    adb("install", apk, timeout=180)
+    check(version() == old, "the older version back")
+    start()
+    if tap("Update to 99.0.0"):
+        picture("12-ask")
+        tap("Continue")
+        time.sleep(3)
+        picture("13-allow")
+        switch = wait_for("Android's switch to allow it", lambda: find("Allow from this source"), 15)
+        if switch:
+            x, y = middle(switch)
+            shell(f"input tap {x} {y}")
+            time.sleep(2)
+            picture("14-allowed")
+            shell("input keyevent 4")
+            if not wait_for("the newer version in place after allowing it", lambda: version() == "99.0.0", 60):
+                # Android may close an app that was just allowed: it goes in the next time.
+                start()
+                wait_for("the version downloaded still there", lambda: find("Update to 99.0.0"), 60)
+                shell("input keyevent 3")
+                wait_for("the newer version in place the next time", lambda: version() == "99.0.0", 60)
 
 
 log = subprocess.Popen(["adb", "logcat"], stdout=open("tablet.log", "wb"))
 try:
-    main(sys.argv[1])
+    main(*sys.argv[1:3])
 except subprocess.TimeoutExpired as e:
     check(False, f"the device to answer: {e}")
 finally:
     log.kill()
     lines = open("tablet.log", errors="replace").read().splitlines()
-    ours = [l for l in lines if re.search(r"FATAL|panicked|AndroidRuntime: |chromium: |lowmemorykiller|Watchdog|ANR in", l)]
+    ours = [l for l in lines if re.search(r"FATAL|panicked|AndroidRuntime: |chromium: |PerpetualUpdates|ANR in", l)]
     print("\n".join(l[:300] for l in ours[-60:]))
 sys.exit(1 if failed else 0)

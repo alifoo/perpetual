@@ -16,12 +16,14 @@ KINDS = {
     "_x64-setup.exe": "windows-x86_64-nsis",
     "_amd64.AppImage": "linux-x86_64-appimage",
     "_amd64.deb": "linux-x86_64-deb",
+    "_android.apk": "android-aarch64",
 }
 platforms = {}
 for file in sorted(folder.iterdir()):
     for end, key in KINDS.items():
         if file.name.endswith(end):
-            signature = (folder / f"{file.name}.sig").read_text().strip()
+            # Android checks an app's signature by itself, against the one installed.
+            signature = "" if end.endswith(".apk") else (folder / f"{file.name}.sig").read_text().strip()
             platforms[key] = {"signature": signature, "url": f"{address}/{file.name}"}
 if not platforms:
     sys.exit("no file to update from")

@@ -2,15 +2,22 @@
 //! works, and puts it in place when the app quits, or at once when they ask to restart. The
 //! updater refuses any file not signed with the key whose public half is in `tauri.conf.json`.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A version already downloaded.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Ready {
     version: String,
     /// Whether it goes in by itself when the app quits. Where the system asks for a password
     /// (a .deb, an app folder of another user) it waits for a click.
     on_quit: bool,
+    /// On Android, whether the person already let the app install its updates.
+    #[serde(default = "yes")]
+    allowed: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[cfg(desktop)]
@@ -80,7 +87,7 @@ mod desktop {
             let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
             *waiting(&app) = Some(Downloaded { update, bytes, on_quit });
         }
-        Ok(waiting(&app).as_ref().map(|d| Ready { version: d.update.version.clone(), on_quit: d.on_quit }))
+        Ok(waiting(&app).as_ref().map(|d| Ready { version: d.update.version.clone(), on_quit: d.on_quit, allowed: true }))
     }
 
     /// Puts the downloaded version in place and opens it.
@@ -112,9 +119,59 @@ mod desktop {
 #[cfg(desktop)]
 pub use desktop::*;
 
-/// On a phone or tablet the system installs apps, so there is nothing for the app to replace.
-#[cfg(mobile)]
-mod mobile {
+/// On Android the work is done by Updates.kt, since only the system installs apps there.
+#[cfg(target_os = "android")]
+mod android {
+    use super::Ready;
+    use serde::Deserialize;
+    use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
+    use tauri::{AppHandle, Manager, Wry};
+
+    struct Updates(PluginHandle<Wry>);
+
+    pub fn plugin() -> TauriPlugin<Wry> {
+        Builder::new("updates")
+            .setup(|app, api| {
+                app.manage(Updates(api.register_android_plugin("app.tryperpetual", "Updates")?));
+                Ok(())
+            })
+            .build()
+    }
+
+    #[derive(Deserialize)]
+    struct Found {
+        ready: Option<Ready>,
+    }
+
+    /// Looks for a newer version and downloads it. `asked` is false when the app looks by itself,
+    /// which waits for a connection not paid by use.
+    #[tauri::command]
+    pub async fn update_check(app: AppHandle, asked: bool) -> Result<Option<Ready>, String> {
+        let address = app.config().plugins.0.get("updater").and_then(|u| u["endpoints"][0].as_str());
+        let args = serde_json::json!({ "address": address, "asked": asked });
+        let updates = &app.state::<Updates>().inner().0;
+        let found = updates.run_mobile_plugin_async::<Found>("check", args).await.map_err(|e| e.to_string())?;
+        Ok(found.ready)
+    }
+
+    #[tauri::command]
+    pub async fn update_restart(app: AppHandle) -> Result<(), String> {
+        let updates = &app.state::<Updates>().inner().0;
+        updates.run_mobile_plugin_async::<serde_json::Value>("install", ()).await.map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    #[tauri::command]
+    pub async fn update_forget(app: AppHandle) -> Result<(), String> {
+        let updates = &app.state::<Updates>().inner().0;
+        updates.run_mobile_plugin_async::<serde_json::Value>("forget", ()).await.map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+#[cfg(target_os = "android")]
+pub use android::*;
+
+/// On an iPhone or iPad only the App Store installs apps.
+#[cfg(target_os = "ios")]
+mod ios {
     use super::Ready;
 
     #[tauri::command]
@@ -130,5 +187,5 @@ mod mobile {
     #[tauri::command]
     pub fn update_forget() {}
 }
-#[cfg(mobile)]
-pub use mobile::*;
+#[cfg(target_os = "ios")]
+pub use ios::*;

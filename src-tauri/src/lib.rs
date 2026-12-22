@@ -391,6 +391,8 @@ pub fn run() {
                 app.manage(update::Waiting::default());
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             }
+            #[cfg(target_os = "android")]
+            app.handle().plugin(update::plugin())?;
             #[cfg(desktop)]
             if let Some(file) = std::env::args().find_map(|a| a.strip_prefix("--read=").map(PathBuf::from)) {
                 let read = htr::read_rows(app.handle(), &file);

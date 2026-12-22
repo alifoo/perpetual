@@ -917,6 +917,7 @@ select.dropdown {
 .mod-mobile .vertical-tab-nav-item { min-height: 40px; display: flex; align-items: center; }
 .mod-mobile .sheet-controls { display: none; }
 .mod-mobile .empty-state-action { min-width: 260px; min-height: 44px; font-size: 15px; }
+.mod-mobile .update-status { padding: 9px 14px; font-size: 14px; }
 .mod-mobile .status-bar { right: env(safe-area-inset-right); bottom: env(safe-area-inset-bottom); }
 .mod-mobile .ink-bar { height: 50px; }
 .mod-mobile .ink-canvas { top: 50px; }
