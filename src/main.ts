@@ -18,6 +18,7 @@ import { createEditor, type Lang } from "./editor";
 import { icon, type IconName } from "./icons";
 import { ALL_EXT, baseName, extOf, fileName, isText, joinPath, type Kind, kindOf, parentDir, relTo } from "./kinds";
 import { longPressMenus } from "./longPress";
+import { phoneBars } from "./phone";
 import { renderMarkdown } from "./markdown";
 import { drawMath } from "./math";
 import { createSearch } from "./search";
@@ -483,8 +484,8 @@ function setInk(mode: InkMode) {
   renderView();
 }
 
-/** A tablet held upright: no room for two pages side by side, nor for the files beside the note. */
-const narrow = matchMedia(isMobile ? "(max-width: 900px)" : "not all");
+/** A tablet held upright, or a phone: no room for two pages side by side, nor for the files beside the note. */
+const narrow = matchMedia(isMobile ? "(max-width: 900px), (max-height: 500px)" : "not all");
 narrow.addEventListener("change", () => {
   if (!narrow.matches) return setLeft(settings.leftOpen);
   setLeft(false);
@@ -1261,7 +1262,10 @@ getCurrentWindow().onCloseRequested(saveEverything);
 // Leaving the app for another also saves: from there it can be quit without a word.
 document.addEventListener("visibilitychange", () => document.hidden && void saveEverything());
 
-if (isMobile) longPressMenus(".tree-item");
+if (isMobile) {
+  longPressMenus(".tree-item");
+  phoneBars();
+}
 
 /**
  * Android's back, called by MainActivity: closes what is open over the note, then goes to the note
@@ -1326,9 +1330,9 @@ async function restartNow() {
 onUpdateChange(() => renderStatus());
 startUpdates();
 
-type SavedWorkspace = { tabs: (Nav & { ink?: InkMode })[]; active: number };
+type SavedWorkspace = { tabs: (Nav & { ink?: InkMode })[]; active: number; root?: string | null };
 function saveWorkspace() {
-  const data: SavedWorkspace = { tabs: tabs.map((t) => ({ ...t.nav, ink: t.ink })), active: tabs.indexOf(active) };
+  const data: SavedWorkspace = { tabs: tabs.map((t) => ({ ...t.nav, ink: t.ink })), active: tabs.indexOf(active), root: vault.root };
   localStorage.setItem("perpetual.workspace", JSON.stringify(data));
 }
 
@@ -1337,6 +1341,8 @@ async function restoreWorkspace() {
   if (!data?.tabs?.length) return;
   const restored: Tab[] = [];
   for (const { ink, ...nav } of data.tabs) {
+    // An iPhone moves the app's folder with every update: the notes are the same, in another path.
+    if (isMobile && vault.root && data.root && nav.path?.startsWith(`${data.root}/`)) nav.path = vault.root + nav.path.slice(data.root.length);
     if (nav.path && !(await invoke<boolean>("exists", { path: nav.path }))) continue;
     const t = makeTab();
     try {

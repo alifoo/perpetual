@@ -1,0 +1,59 @@
+/* A phone: one bar at the top, the note from edge to edge, and one thing at a time on the screen. */
+@media (max-width: 600px), (max-height: 500px) {
+  .mod-mobile { --left-width: min(330px, 88vw); --tap: 44px; }
+  .mod-mobile .titlebar { display: none; }
+  .mod-mobile .view-header { height: 48px; padding: 0 4px; }
+  .mod-mobile .view-header-nav-buttons, .mod-mobile .view-actions { gap: 2px; }
+  .mod-mobile .view-header .clickable-icon { height: 38px; }
+  /* Back only when there is somewhere to go back to. */
+  .mod-mobile #nav-forward, .mod-mobile #nav-back:disabled { display: none; }
+  .mod-mobile .view-header-title-container { font-size: 15px; min-width: 0; }
+
+  .mod-mobile .sidebar-tabs { display: flex; gap: 4px; padding: 6px 8px 0; }
+  .mod-mobile .nav-buttons-container { justify-content: space-between; }
+  .mod-mobile .vault-profile { padding-bottom: 4px; }
+
+  /* The sheet is the screen: no desk around it. */
+  .mod-mobile .view-content, .mod-mobile .view-content > * { padding: 0; background: var(--paper); }
+  .mod-mobile ::-webkit-scrollbar { width: 0; height: 0; }
+  .mod-mobile .paper-row { min-width: 0; }
+  .mod-mobile .markdown-sizer.paper { min-width: 0; min-height: 100%; padding: 22px 18px 120px; border: 0; border-radius: 0; box-shadow: none; }
+  .mod-mobile .inline-title { font-size: 26px; }
+  .mod-mobile .markdown-sizer.paper.ink-sheet { min-width: 0; padding: 0; }
+
+  /* The page's tools in one row that slides sideways under the finger. */
+  .mod-mobile .ink-bar { padding: 4px 8px; gap: 2px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .mod-mobile .ink-bar::-webkit-scrollbar { display: none; }
+  .mod-mobile .ink-bar > * { flex: none; }
+  .mod-mobile .ink-status { max-width: 180px; }
+  .mod-mobile .ink-hand { margin-left: 6px; }
+
+  .mod-mobile .belt { bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .mod-mobile .belt-grip { display: none; }
+  /* Counting words is for a bigger screen; the notice of a new version stays. */
+  .mod-mobile .status-bar-item:not(.update-status) { display: none; }
+  .mod-mobile .status-bar:not(:has(.update-status)) { display: none; }
+  .mod-mobile .status-bar { bottom: calc(66px + env(safe-area-inset-bottom)); }
+
+  /* Settings take the whole screen, with the sections in a row above. */
+  .mod-mobile .modal.mod-settings {
+    margin: 0; width: 100% !important; max-width: none; height: 100% !important; max-height: none; border: 0; border-radius: 0; box-sizing: border-box;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .mod-mobile .mod-settings .rz { display: none; }
+  .mod-mobile .mod-settings .modal-close-button { top: calc(8px + env(safe-area-inset-top)); right: 6px; width: 40px; height: 40px; }
+  .mod-mobile .mod-settings .modal-close-button::before, .mod-mobile .mod-settings .modal-close-button::after { left: 12px; top: 19px; width: 16px; }
+  .mod-mobile .vertical-tabs-container { flex-direction: column; background: var(--source); }
+  .mod-mobile .vertical-tab-header {
+    width: auto; display: flex; gap: 6px; margin-right: 48px; padding: 8px 4px 8px 12px; border-right: 0;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .mod-mobile .vertical-tab-header::-webkit-scrollbar { display: none; }
+  .mod-mobile .vertical-tab-header-group-title { display: none; }
+  .mod-mobile .vertical-tab-nav-item { flex: none; margin: 0; padding: 0 14px; border-radius: 20px; font-size: 14px; }
+  .mod-mobile .vertical-tab-content { padding: 18px 18px 40px; border-top: 1px solid var(--line); }
+  .mod-mobile .setting-item { flex-wrap: wrap; gap: 10px 16px; }
+  .mod-mobile .setting-item-info { flex: 1 1 200px; }
+
+  .mod-mobile .modal:not(.mod-settings) { max-width: calc(100vw - 24px); box-sizing: border-box; }
+}

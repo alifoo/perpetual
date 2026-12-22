@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "app.tryperpetual",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Perpetual"
+      }
+    ]
+  },
+  "bundle": {
+    "iOS": {
+      "minimumSystemVersion": "16.4"
+    }
+  }
+}

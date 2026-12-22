@@ -212,6 +212,15 @@ fn take_opened_files(opened: tauri::State<OpenedFiles>) -> Vec<String> {
 /// The app was called folha, with the identifier `dev.alifoo.folha`, before it became Perpetual.
 const OLD_IDENTIFIER: &str = "dev.alifoo.folha";
 
+/// The name of a vault's files in the app's own folder. An iPhone gives the app's folder a new path
+/// with every update, so there, where the vault is only one, the path can't be part of the name.
+fn vault_name(root: &str) -> String {
+    if cfg!(target_os = "ios") {
+        return "Notes".into();
+    }
+    root.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
+}
+
 fn knowledge_file(app: &tauri::AppHandle, root: &str) -> Result<PathBuf, String> {
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let dir = data.join("knowledge");
@@ -227,8 +236,7 @@ fn knowledge_file(app: &tauri::AppHandle, root: &str) -> Result<PathBuf, String>
         }
     }
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
-    let name: String = root.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    Ok(dir.join(format!("{name}.json")))
+    Ok(dir.join(format!("{}.json", vault_name(root))))
 }
 
 #[tauri::command]
@@ -249,8 +257,7 @@ fn knowledge_save(app: tauri::AppHandle, root: String, data: String) -> Result<(
 fn ink_file(app: &tauri::AppHandle, root: &str) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("ink");
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
-    let name: String = root.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    Ok(dir.join(format!("{name}.json")))
+    Ok(dir.join(format!("{}.json", vault_name(root))))
 }
 
 #[tauri::command]

@@ -1,6 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { isMobile, keys } from "./keys";
+import { isIos, isMobile, keys } from "./keys";
 import { resizableDialog } from "./resize";
 import type { SyncInfo } from "./sync";
 
@@ -235,6 +235,8 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
 
   function show(section: Section) {
     for (const el of bg.querySelectorAll<HTMLElement>(".vertical-tab-nav-item")) el.classList.toggle("is-active", el.dataset.s === section);
+    // On a phone the sections are a row that slides: the open one is never cut.
+    bg.querySelector(".vertical-tab-nav-item.is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     const title = document.createElement("h2");
     content.replaceChildren(title);
     if (section === "editor") {
@@ -460,6 +462,8 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       p.textContent = "Perpetual. A notebook for a lifetime of learning. Opens notes, canvases, bases, images, audio, video and PDF.";
       void getVersion().then((v) => (p.textContent = `Perpetual ${v}. A notebook for a lifetime of learning. Opens notes, canvases, bases, images, audio, video and PDF.`));
       content.append(p);
+      // On an iPhone the App Store updates the app.
+      if (isIos) return;
       content.append(
         item("Update automatically", `A new version is downloaded in the background and goes in when you ${isMobile ? "leave the app. Android asks you to allow it once" : "quit"}.`, toggle(settings.updates, (v) => {
           settings.updates = v;

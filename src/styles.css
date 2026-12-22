@@ -935,7 +935,7 @@ select.dropdown {
 .mod-mobile .ink-hand, .mod-mobile .ink-flip { height: 34px; border-radius: 17px; }
 
 /* Held upright, the files open over the note, and a touch outside closes them. */
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-height: 500px) {
   .mod-mobile .workspace { position: relative; }
   .mod-mobile .side-dock-left { position: absolute; top: 0; bottom: 0; left: 0; z-index: 30; box-shadow: 12px 0 40px rgb(0 0 0 / 0.25); }
   .mod-mobile body:not(.is-left-sidedock-collapsed) .workspace-main::before { content: ""; position: absolute; inset: 0; z-index: 29; background: rgb(0 0 0 / 0.18); }

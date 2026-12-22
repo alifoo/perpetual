@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { isMobile } from "./keys";
+import { isIos, isMobile } from "./keys";
 import { settings } from "./settings";
 
 // The app updates itself (update.rs): a newer version is downloaded while the person works and goes
 // in when the app quits. The status bar only offers to restart sooner. On a tablet it goes in when
-// the person leaves the app, once they have let Android install its updates.
+// the person leaves the app, once they have let Android install its updates. On an iPhone only the
+// App Store updates apps, so there is nothing here for it.
 
 export type Ready = { version: string; on_quit: boolean; allowed: boolean };
 
@@ -44,6 +45,7 @@ export async function forgetUpdate() {
 export const restartToUpdate = () => invoke("update_restart");
 
 export function startUpdates() {
+  if (isIos) return;
   const tick = () => {
     if (settings.updates) void checkForUpdate(false);
   };
