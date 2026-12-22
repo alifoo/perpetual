@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- The iPhone rounds the corners by itself, so here the paper goes to the edges. -->
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e2e8f2"/></linearGradient>
+    <radialGradient id="ball" cx="0.38" cy="0.3" r="0.8"><stop offset="0" stop-color="#e4f0ff"/><stop offset="0.45" stop-color="#5ba2f2"/><stop offset="1" stop-color="#1c5cc2"/></radialGradient>
+    <radialGradient id="shade"><stop offset="0.72" stop-color="#1f4f9e" stop-opacity="0.3"/><stop offset="1" stop-color="#1f4f9e" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#paper)"/>
+  <g stroke="#2e5fa8" stroke-opacity="0.07" stroke-width="2.5" fill="none"><path d="M51.2 0V1024M0 51.2H1024"/><path d="M102.4 0V1024M0 102.4H1024"/><path d="M153.6 0V1024M0 153.6H1024"/><path d="M204.8 0V1024M0 204.8H1024"/><path d="M256.0 0V1024M0 256.0H1024"/><path d="M307.2 0V1024M0 307.2H1024"/><path d="M358.4 0V1024M0 358.4H1024"/><path d="M409.6 0V1024M0 409.6H1024"/><path d="M460.8 0V1024M0 460.8H1024"/><path d="M512.0 0V1024M0 512.0H1024"/><path d="M563.2 0V1024M0 563.2H1024"/><path d="M614.4 0V1024M0 614.4H1024"/><path d="M665.6 0V1024M0 665.6H1024"/><path d="M716.8 0V1024M0 716.8H1024"/><path d="M768.0 0V1024M0 768.0H1024"/><path d="M819.2 0V1024M0 819.2H1024"/><path d="M870.4 0V1024M0 870.4H1024"/><path d="M921.6 0V1024M0 921.6H1024"/><path d="M972.8 0V1024M0 972.8H1024"/></g>
+  <circle cx="512" cy="536" r="290" fill="url(#shade)"/>
+  <circle cx="512" cy="512" r="244" fill="url(#ball)"/>
+</svg>

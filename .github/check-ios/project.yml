@@ -1,0 +1,35 @@
+# The project of the iPhone check, made by xcodegen: an empty app, which Xcode asks for, and the check itself.
+name: Check
+options:
+  deploymentTarget:
+    iOS: "16.4"
+settings:
+  GENERATE_INFOPLIST_FILE: YES
+  CODE_SIGNING_ALLOWED: NO
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host.m]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.tryperpetual.check.host
+  Check:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - Check.m
+      - path: ../../src-tauri/tests/features.json
+        buildPhase: resources
+    dependencies:
+      - target: Host
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.tryperpetual.check
+      TEST_TARGET_NAME: Host
+schemes:
+  Check:
+    build:
+      targets:
+        Host: all
+        Check: all
+    test:
+      targets: [Check]

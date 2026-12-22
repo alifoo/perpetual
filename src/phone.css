@@ -45,12 +45,12 @@
   .mod-mobile .mod-settings .modal-close-button::before, .mod-mobile .mod-settings .modal-close-button::after { left: 12px; top: 19px; width: 16px; }
   .mod-mobile .vertical-tabs-container { flex-direction: column; background: var(--source); }
   .mod-mobile .vertical-tab-header {
-    width: auto; display: flex; gap: 6px; margin-right: 48px; padding: 8px 4px 8px 12px; border-right: 0;
+    width: auto; display: flex; gap: 2px; margin-right: 48px; padding: 8px 0 8px 8px; border-right: 0;
     overflow-x: auto; scrollbar-width: none;
   }
   .mod-mobile .vertical-tab-header::-webkit-scrollbar { display: none; }
   .mod-mobile .vertical-tab-header-group-title { display: none; }
-  .mod-mobile .vertical-tab-nav-item { flex: none; margin: 0; padding: 0 14px; border-radius: 20px; font-size: 14px; }
+  .mod-mobile .vertical-tab-nav-item { flex: none; margin: 0; padding: 0 10px; border-radius: 20px; font-size: 14px; }
   .mod-mobile .vertical-tab-content { padding: 18px 18px 40px; border-top: 1px solid var(--line); }
   .mod-mobile .setting-item { flex-wrap: wrap; gap: 10px 16px; }
   .mod-mobile .setting-item-info { flex: 1 1 200px; }
