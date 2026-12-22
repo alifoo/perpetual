@@ -41,11 +41,24 @@ export const mathInMarkdown: MarkedExtension = {
   ],
 };
 
+export type Katex = typeof import("katex").default;
+
+export async function loadKatex(): Promise<Katex> {
+  const [{ default: katex }] = await Promise.all([import("katex"), import("katex/dist/katex.min.css")]);
+  return katex;
+}
+
+/** The equation `$...$` that `src` starts with. */
+export const inlineMath = (src: string): { raw: string; tex: string } | null => {
+  const m = src.startsWith("$$") ? null : INLINE.exec(src);
+  return m ? { raw: m[0], tex: (m[1] ?? "").trim() } : null;
+};
+
 /** Draws the equations of a rendered note. One that is not valid LaTeX stays as it was typed. */
 export async function drawMath(root: HTMLElement) {
   const all = [...root.querySelectorAll<HTMLElement>(".math[data-tex]")];
   if (!all.length) return;
-  const [{ default: katex }] = await Promise.all([import("katex"), import("katex/dist/katex.min.css")]);
+  const katex = await loadKatex();
   for (const el of all) {
     const tex = el.dataset.tex ?? "";
     try {

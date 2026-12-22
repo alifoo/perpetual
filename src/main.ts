@@ -20,6 +20,7 @@ import { icon, type IconName } from "./icons";
 import { ALL_EXT, baseName, extOf, fileName, isText, joinPath, type Kind, kindOf, parentDir, relTo } from "./kinds";
 import { longPressMenus } from "./longPress";
 import { renderMarkdown } from "./markdown";
+import { drawMath } from "./math";
 import { createSearch } from "./search";
 import type { DrawingFiles } from "./inkDrawings";
 import { captureInk, createInkPage, hasInk, inkMarksFor, inkNoteChanged, inkTexts, type InkMode, loadInk, markInkInHtml, moveInk } from "./ink";
@@ -306,7 +307,7 @@ function renderView(fresh = false) {
   beltInk.disabled = tab.kind !== "markdown";
   beltInk.classList.toggle("is-active", tab.ink !== "off");
   const toggle = $("mode-toggle");
-  toggle.hidden = !isText(tab.kind) || tab.ink !== "off";
+  toggle.hidden = !isText(tab.kind) || tab.ink === "ink";
   toggle.innerHTML = icon(tab.mode === "edit" ? "book" : "pencil");
   toggle.title = keys(tab.mode === "edit" ? "Read (⌘E)" : "Edit (⌘E)");
   $("more").hidden = !tab.nav.path;
@@ -326,7 +327,7 @@ function renderView(fresh = false) {
     view.className = "markdown-source-view is-ink-only";
     view.append(paperRow(tab, inkPage(tab, signal), true));
     content.append(view);
-  } else if (isText(tab.kind) && (tab.mode === "edit" || tab.ink === "split")) {
+  } else if (isText(tab.kind) && tab.mode === "edit") {
     const view = document.createElement("div");
     view.className = `markdown-source-view${tab.kind === "markdown" ? "" : " is-code"}`;
     const sizer = document.createElement("div");
@@ -350,11 +351,20 @@ function renderView(fresh = false) {
     view.className = "markdown-reading-view";
     const sizer = document.createElement("div");
     sizer.className = "markdown-sizer paper";
-    const rendered = renderMarkdown(textOf(tab), tab.nav.path);
-    const rel = vault.root ? relTo(vault.root, tab.nav.path) : null;
-    if (rel) markInkInHtml(rendered, inkTexts(rel));
+    const rendered = readingOf(tab);
     sizer.append(inlineTitle(tab), rendered);
-    view.append(paperRow(tab, sizer));
+    const row = paperRow(tab, sizer);
+    if (tab.ink === "split") {
+      // The editor is not on screen: the tab's own state is what the page writes into.
+      if (editorOwner === tab) {
+        pullFromEditor(tab);
+        editorOwner = null;
+      }
+      row.classList.add("has-ink");
+      row.insertBefore(inkPage(tab, signal), sizer.nextSibling);
+      keepReading(tab, rendered, signal);
+    }
+    view.append(row);
     content.append(view);
   } else if (tab.kind === "canvas") {
     content.classList.add("is-canvas");
@@ -374,6 +384,40 @@ function renderView(fresh = false) {
   else content.scrollTop = 0;
   renderStatus();
   renderLearn();
+}
+
+/** The note as it reads, with what was written by hand underlined. */
+function readingOf(tab: Tab): HTMLElement {
+  const el = renderMarkdown(textOf(tab), tab.nav.path);
+  const rel = vault.root && tab.nav.path ? relTo(vault.root, tab.nav.path) : null;
+  if (rel) markInkInHtml(el, inkTexts(rel));
+  return el;
+}
+
+/** Shows again the note being read beside its page. */
+let readAgain = () => {};
+
+/** Keeps the note read beside its page up to date with what is written and drawn there. */
+function keepReading(tab: Tab, el: HTMLElement, signal: AbortSignal) {
+  let timer = 0;
+  let turn = 0;
+  const again = async () => {
+    const mine = ++turn;
+    const next = readingOf(tab);
+    // Pictures and equations are ready before they are shown, so nothing blinks or jumps.
+    await Promise.all([drawMath(next), ...[...next.querySelectorAll("img")].map((img) => img.decode().catch(() => {}))]);
+    if (signal.aborted || mine !== turn) return;
+    el.replaceWith(next);
+    el = next;
+  };
+  readAgain = () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(() => void again(), 60);
+  };
+  signal.addEventListener("abort", () => {
+    clearTimeout(timer);
+    readAgain = () => {};
+  });
 }
 
 /** The drawings of a note: SVG files in its folder, named after it. */
@@ -423,6 +467,7 @@ function inkPage(tab: Tab, signal: AbortSignal): HTMLElement {
       if (!tab.state) return;
       tab.state = tab.state.update(spec).state;
       scheduleSave(tab);
+      readAgain();
     },
     language: () => noteLanguage(rel),
     drawings: drawingFiles(rel),
@@ -1006,6 +1051,7 @@ async function openFileDialog() {
 }
 
 onVaultChange(() => {
+  readAgain();
   renderStatus();
   renderLearn();
   search.refresh();

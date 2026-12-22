@@ -844,6 +844,13 @@ select.dropdown {
 .ink-flip:hover { background: #f4f6f9; }
 .ink-flip[hidden] { display: none; }
 .ink-surface { position: relative; background: #fff; }
+/* Equations of the note, over the canvas. The size is in page units: each one is scaled with the page. */
+.ink-equations { position: absolute; inset: 0; overflow: hidden; overflow: clip; pointer-events: none; color: #1b1f27; }
+.ink-equations.is-probe { inset: auto; left: 0; top: 0; width: max-content; visibility: hidden; }
+.ink-equation { position: absolute; left: 0; top: 0; transform-origin: 0 0; width: max-content; white-space: nowrap; font-size: 27px; line-height: 1.2; }
+.is-probe .ink-equation { position: relative; display: inline-block; }
+.ink-equation .katex-display { margin: 0; }
+.ink-equation-base { display: inline-block; width: 0; height: 0; vertical-align: baseline; }
 /* The canvas shows only the visible part of the page and sticks under the bar while the view scrolls. */
 .ink-canvas { position: sticky; top: 39px; display: block; width: 100%; touch-action: none; cursor: crosshair; background: #fff; }
 .ink-bar { height: 39px; box-sizing: border-box; }

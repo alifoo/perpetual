@@ -6,6 +6,7 @@ import { keys } from "./keys";
 import { lateSave, onSaveAll } from "./saves";
 import { inkEffects, inkRanges } from "./editor";
 import { forgetHand, handFont, handStats, learnLine, loadHand, onHandChange, setHandFont } from "./hand";
+import { equationLayer, loadMath, mathReady } from "./inkMath";
 import {
   type Box,
   FONTS,
@@ -22,6 +23,7 @@ import {
   drawWord,
   drawingInsertion,
   embedLines,
+  equationsOf,
   gapUnder,
   heldGaps,
   insertionFor,
@@ -416,7 +418,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   canvas.className = "ink-canvas";
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", "Handwriting page");
-  surface.append(canvas);
+  const equations = equationLayer();
+  surface.append(canvas, equations.el);
   el.append(bar, surface);
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
 
@@ -588,6 +591,10 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   function relayout() {
     const state = host.state();
     if (!state || !el.isConnected) return;
+    if (!mathReady(state.doc.toString())) {
+      void loadMath().then(schedule, (e) => say(String(e)));
+      return;
+    }
     layout = layoutNow(state);
     visible = boxesFor(state).live;
     let moved = false;
@@ -616,6 +623,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     if (moved) persist();
     syncBar();
     fit();
+    equations.show(equationsOf(layout.items, currentPen()), k);
     redraw();
   }
 

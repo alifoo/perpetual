@@ -3,7 +3,9 @@ import "@fontsource/kalam/400.css";
 import "@fontsource/patrick-hand";
 import { lineWidth } from "./brush";
 import { handFont, handStyle, pickGlyph as learnedGlyph } from "./hand";
+import { type Equation, mathSize } from "./inkMath";
 import { INK, PAGE_W, ROW_H, STRIDE } from "./inkPage";
+import { inlineMath } from "./math";
 
 /**
  * Whether the note is drawn with the person's learned letters and style. Off: the note is drawn in
@@ -139,13 +141,16 @@ const jitter = (n: number) => {
   return (s - Math.floor(s)) * 2 - 1;
 };
 
-export type VChar = { c: string; off: number };
+/** A character of the page and its place in the note, or a whole equation, which ends at `to`. */
+export type VChar = { c: string; off: number; math?: { tex: string; block: boolean; to: number } };
+const endOf = (ch: VChar | undefined) => ch?.math?.to ?? (ch?.off ?? 0) + 1;
 
 /**
  * The space a letter takes. Between two of the person's letters it is their own spacing; next
  * to a font letter, a font-like gap, since font letters carry their spacing in their width.
  */
 function advance(pen: Pen, ch: VChar, next: VChar | undefined, size: number): number {
+  if (ch.math) return (mathSize(ch.math.tex, ch.math.block)?.w ?? 0) * size;
   const Xs = pen.X * size;
   const g = pickGlyph(ch.c, ch.off);
   if (g) return (g.adv + (next && pickGlyph(next.c, next.off) ? pen.gap : FONT_GAP)) * Xs;
@@ -159,6 +164,10 @@ const spaceWidth = (pen: Pen, size: number) => pen.space * pen.X * size;
 export function drawWord(ctx: CanvasRenderingContext2D, pen: Pen, chars: VChar[], x: number, base: number, size: number) {
   const Xs = pen.X * size;
   chars.forEach((ch, i) => {
+    if (ch.math) {
+      x += advance(pen, ch, chars[i + 1], size);
+      return;
+    }
     const j = jitter(ch.off);
     const g = pickGlyph(ch.c, ch.off);
     if (g) {
@@ -179,6 +188,19 @@ export function drawWord(ctx: CanvasRenderingContext2D, pen: Pen, chars: VChar[]
     ctx.fillText(ch.c, 0, 0);
     ctx.restore();
     x += advance(pen, ch, chars[i + 1], size);
+  });
+}
+
+/** The equations on the page, for the layer over the canvas. */
+export function equationsOf(items: Placed[], pen: Pen): Equation[] {
+  return items.flatMap((it) => {
+    if (it.kind !== "word") return [];
+    let x = it.x;
+    return it.chars.flatMap((ch, i) => {
+      const at = x;
+      x += advance(pen, ch, it.chars[i + 1], it.size);
+      return ch.math ? [{ tex: ch.math.tex, block: ch.math.block, x: at, row: it.row, rows: it.rows, size: it.size }] : [];
+    });
   });
 }
 
@@ -229,13 +251,38 @@ function inline(text: string, base: number, out: VChar[]) {
     } else if ((m = rest.match(/^\[([^\]]+)\]\([^)]*\)/))) {
       push(i + 1, i + 1 + (m[1] ?? "").length);
       i += m[0].length;
+    } else if (rest[0] === "`" && (m = rest.match(/^`([^`]+)`/))) {
+      push(i + 1, i + m[0].length - 1);
+      i += m[0].length;
     } else if ((m = rest.match(/^(\*\*|__|~~|==|`|\*)/))) {
       i += m[0].length;
+    } else if (rest[0] === "$" && !/[\p{L}\p{N}\\$]/u.test(text[i - 1] ?? "")) {
+      const eq = inlineMath(rest);
+      if (eq && mathSize(eq.tex, false)) {
+        out.push({ c: "", off: base + i, math: { tex: eq.tex, block: false, to: base + i + eq.raw.length } });
+        i += eq.raw.length;
+      } else {
+        push(i, i + 1);
+        i++;
+      }
     } else {
       push(i, i + 1);
       i++;
     }
   }
+}
+
+/** The equation between `$$` that starts on line `k`, on that line alone or down to a later one. */
+function blockMath(raw: string[], k: number): { tex: string; lines: number } | null {
+  if (!/^ {0,3}\$\$/.test(raw[k] ?? "")) return null;
+  let text = "";
+  for (let n = k; n < raw.length; n++) {
+    text += `${n > k ? "\n" : ""}${raw[n]}`;
+    const m = /^ {0,3}\$\$([\s\S]+?)\$\$[ \t]*$/.exec(text);
+    if (m) return { tex: (m[1] ?? "").trim(), lines: n - k + 1 };
+    if (n > k && /\$\$/.test(raw[n] ?? "")) return null;
+  }
+  return null;
 }
 
 function readLines(doc: string): { lines: Line[]; bodyStart: number } {
@@ -262,7 +309,15 @@ function readLines(doc: string): { lines: Line[]; bodyStart: number } {
       continue;
     }
     if (fence) {
-      inline(text.replace(/[`*]/g, " "), from, line.chars);
+      for (let i = 0; i < text.length; i++) line.chars.push({ c: text[i] ?? "", off: from + i });
+      lines.push(line);
+      continue;
+    }
+    const eq = blockMath(raw, k);
+    if (eq && mathSize(eq.tex, true)) {
+      for (let n = 1; n < eq.lines; n++) off += (raw[++k] ?? "").length + 1;
+      line.to = off - 1;
+      line.chars.push({ c: "", off: from, math: { tex: eq.tex, block: true, to: line.to } });
       lines.push(line);
       continue;
     }
@@ -314,12 +369,14 @@ export type DrawBox = { gap: number | null; rows: number; x0: number; x1: number
 
 export type Placed =
   | { kind: "drawing"; line: number; row: number; rows: number; x: number; w: number; name: string; end: number; gap: number }
-  | { kind: "word"; line: number; row: number; x: number; w: number; size: number; chars: VChar[]; end: number }
+  | { kind: "word"; line: number; row: number; rows: number; x: number; w: number; size: number; chars: VChar[]; end: number }
   | { kind: "box"; line: number; row: number; x: number; w: number; id: string; end: number; dx: number; dy: number };
 
 export type Layout = { items: Placed[]; lines: { to: number; lastRow: number }[]; rows: number; bodyStart: number };
 
-const lastRowOf = (it: Placed) => (it.kind === "drawing" ? it.row + it.rows - 1 : it.row);
+const lastRowOf = (it: Placed) => (it.kind === "box" ? it.row : it.row + it.rows - 1);
+/** An equation on lines of its own, where nothing else can be written. */
+const isBlock = (it: Placed) => it.kind === "word" && !!it.chars[0]?.math?.block;
 
 /** What the page shows where a drawing's strokes are, or would be. */
 export const inTheWay = (items: Placed[], parts: Area[]) =>
@@ -371,8 +428,11 @@ export function layoutPage(doc: string, boxes: Box[], pen: Pen, drawings: Map<st
         row++;
         x = left;
       }
-      const last = chars[chars.length - 1];
-      items.push({ kind: "word", line: li, row, x, w, size: line.size, chars, end: (last?.off ?? 0) + 1 });
+      const eq = chars[0]?.math?.block ? mathSize(chars[0].math.tex, true) : null;
+      const rows = eq ? Math.max(1, Math.ceil((eq.h - 12) / ROW_H)) : 1;
+      if (eq) x = Math.max(LEFT, (PAGE_W - w) / 2);
+      items.push({ kind: "word", line: li, row, rows, x, w, size: line.size, chars, end: endOf(chars[chars.length - 1]) });
+      row += rows - 1;
       x += w + space;
       any = true;
     };
@@ -402,7 +462,7 @@ export function layoutPage(doc: string, boxes: Box[], pen: Pen, drawings: Map<st
         const b = here[bi++];
         if (b) box(b);
       }
-      const inBox = here.some((b) => ch.off >= b.from && ch.off < b.to);
+      const inBox = here.some((b) => endOf(ch) > b.from && ch.off < b.to);
       if (inBox) continue;
       if (ch.c === " " || ch.c === "\t") {
         word(chars);
@@ -441,7 +501,7 @@ export function insertionFor(layout: Layout, row: number, x: number): { at: numb
   if (prev < 0) return { at: layout.bodyStart, before: "", after: next ? gap(row, next.row) : "" };
   const p = items[prev];
   if (!p) return { at: layout.bodyStart, before: "", after: "" };
-  if (p.kind === "drawing") return { at: p.end, before: "\n\n", after: "" };
+  if (p.kind === "drawing" || isBlock(p)) return { at: p.end, before: "\n\n", after: "" };
   if (p.row === row) return { at: p.end, before: " ", after: "" };
   const lastOfLine = !next || next.line !== p.line;
   if (!lastOfLine) return { at: p.end, before: " ", after: "" };
