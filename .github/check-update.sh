@@ -107,9 +107,12 @@ case "$os" in
     taskkill //IM perpetual.exe
     wait_for "the app to close" 30 gone
     wait_for "version $newer in place" 90 is $newer
+    # The program is the first file the installer copies: the newer version works when it reads.
     cp src-tauri/tests/features.json "$work/rows.json"
-    "$exe" "--read=$(cygpath -w "$work/rows.json")"
-    head -1 "$work/rows.txt"
+    reads() {
+      "$exe" "--read=$(cygpath -w "$work/rows.json")" && [ "$(head -1 "$work/rows.txt" | tr -d '\r')" = amor ]
+    }
+    wait_for "the newer version to read handwriting" 60 reads
     ;;
 esac
 echo "updated from $older to $newer"
