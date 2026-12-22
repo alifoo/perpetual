@@ -160,6 +160,12 @@ export function captureInk(rel: string, state: EditorState) {
   persist();
 }
 
+/** Whether anything of the note was written or drawn by hand. */
+export const hasInk = (rel: string) => {
+  const n = store.notes[rel];
+  return !!n && (n.strokes.length > 0 || Object.keys(n.gaps ?? {}).length > 0);
+};
+
 /** The effects that underline a note's handwritten stretches when it is opened. */
 export function inkMarksFor(rel: string, state: EditorState): TransactionSpec | null {
   const n = store.notes[rel];

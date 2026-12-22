@@ -18,10 +18,11 @@ import { createDock } from "./dock";
 import { createEditor, type Lang } from "./editor";
 import { icon, type IconName } from "./icons";
 import { ALL_EXT, baseName, extOf, fileName, isText, joinPath, type Kind, kindOf, parentDir, relTo } from "./kinds";
+import { longPressMenus } from "./longPress";
 import { renderMarkdown } from "./markdown";
 import { createSearch } from "./search";
 import type { DrawingFiles } from "./inkDrawings";
-import { captureInk, createInkPage, inkMarksFor, inkNoteChanged, inkTexts, type InkMode, loadInk, markInkInHtml, moveInk } from "./ink";
+import { captureInk, createInkPage, hasInk, inkMarksFor, inkNoteChanged, inkTexts, type InkMode, loadInk, markInkInHtml, moveInk } from "./ink";
 import { createGithubRepo, onSyncChange, startSync, syncInfo, syncNow, syncOn, syncState } from "./sync";
 import {
   currentEcosystem,
@@ -135,6 +136,8 @@ async function loadNav(tab: Tab, nav: Nav) {
   const marks = rel && tab.state ? inkMarksFor(rel, tab.state) : null;
   if (marks && tab.state) tab.state = tab.state.update(marks).state;
   if (kind !== "markdown") tab.ink = "off";
+  // On a tablet a note written by hand, or with nothing in it, opens as a page to write on.
+  else if (isMobile) tab.ink = (rel && hasInk(rel)) || !text.trim() ? "ink" : "off";
 }
 
 /** Opens a destination in the current tab (with history) or in a new one. */
@@ -432,13 +435,14 @@ function setInk(mode: InkMode) {
   if (active.kind !== "markdown") return;
   stash();
   active.ink = mode;
+  saveWorkspace();
   renderView();
 }
 
 /** A tablet held upright: no room for two pages side by side, nor for the files beside the note. */
 const narrow = matchMedia(isMobile ? "(max-width: 900px)" : "not all");
 narrow.addEventListener("change", () => {
-  if (!narrow.matches) return;
+  if (!narrow.matches) return setLeft(settings.leftOpen);
   setLeft(false);
   if (active.ink === "split") setInk("ink");
 });
@@ -976,9 +980,13 @@ onVaultChange(() => {
 
 // ---------- Sidebar ----------
 
+const filesShown = () => !document.body.classList.contains("is-left-sidedock-collapsed");
 function setLeft(openIt: boolean) {
-  settings.leftOpen = openIt;
-  saveSettings();
+  // Upright, the files come and go over the note: the choice kept is the one made lying down.
+  if (!narrow.matches) {
+    settings.leftOpen = openIt;
+    saveSettings();
+  }
   document.body.classList.toggle("is-left-sidedock-collapsed", !openIt);
 }
 // Upright, the files cover the note: a touch beside them puts them away and does nothing else.
@@ -986,7 +994,7 @@ for (const type of ["pointerdown", "click"] as const)
   document.querySelector(".workspace-main")?.addEventListener(
     type,
     (e) => {
-      if (!narrow.matches || !settings.leftOpen) return;
+      if (!narrow.matches || !filesShown()) return;
       e.preventDefault();
       e.stopPropagation();
       if (type === "click") setLeft(false);
@@ -1030,7 +1038,7 @@ const switcher = () => {
 };
 const onClick = (id: string, fn: (e: MouseEvent) => void) => $(id).addEventListener("click", fn);
 
-onClick("toggle-left", () => setLeft(!settings.leftOpen));
+onClick("toggle-left", () => setLeft(!filesShown()));
 onClick("new-tab", () => {
   stash();
   const t = makeTab();
@@ -1175,12 +1183,14 @@ getCurrentWindow().onCloseRequested(saveEverything);
 // Leaving the app for another also saves: from there it can be quit without a word.
 document.addEventListener("visibilitychange", () => document.hidden && void saveEverything());
 
+if (isMobile) longPressMenus(".tree-item");
+
 /** Android's back: closes what is open over the note, then goes to the note before, then leaves. */
 if (isMobile)
   void onBackButtonPress(async () => {
     if (document.querySelector(".menu, .modal-container, .ink-brush-panel, .ink-teach-shade"))
       (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    else if (narrow.matches && settings.leftOpen) setLeft(false);
+    else if (narrow.matches && filesShown()) setLeft(false);
     else if (active.back.length) await goHistory("back");
     else {
       await saveEverything();
@@ -1229,9 +1239,9 @@ async function restartNow() {
 onUpdateChange(() => renderStatus());
 startUpdates();
 
-type SavedWorkspace = { tabs: Nav[]; active: number };
+type SavedWorkspace = { tabs: (Nav & { ink?: InkMode })[]; active: number };
 function saveWorkspace() {
-  const data: SavedWorkspace = { tabs: tabs.map((t) => t.nav), active: tabs.indexOf(active) };
+  const data: SavedWorkspace = { tabs: tabs.map((t) => ({ ...t.nav, ink: t.ink })), active: tabs.indexOf(active) };
   localStorage.setItem("perpetual.workspace", JSON.stringify(data));
 }
 
@@ -1239,11 +1249,12 @@ async function restoreWorkspace() {
   const data = JSON.parse(localStorage.getItem("perpetual.workspace") ?? "null") as SavedWorkspace | null;
   if (!data?.tabs?.length) return;
   const restored: Tab[] = [];
-  for (const nav of data.tabs) {
+  for (const { ink, ...nav } of data.tabs) {
     if (nav.path && !(await invoke<boolean>("exists", { path: nav.path }))) continue;
     const t = makeTab();
     try {
       await loadNav(t, nav);
+      if (ink && t.kind === "markdown") t.ink = narrow.matches && ink === "split" ? "ink" : ink;
       restored.push(t);
     } catch {
       // A file that no longer opens is left out.

@@ -157,19 +157,29 @@ def main(apk):
             time.sleep(1)
             check(not find("Rename"), "back closes the menu")
 
-    # Upright, then the text with the keyboard.
+    # Upright and back.
     shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
     time.sleep(4)
-    picture("6-turned")
+    check(not find("New folder"), "upright, the files leave room for the note")
+    picture("6-upright")
     shell("settings put system user_rotation 0")
-    time.sleep(3)
+    wait_for("the files to come back lying down", lambda: find("New folder"), 15)
+
+    # The keyboard, with the text of the note.
+    if b := find("Filter"):
+        x, y = middle(b)
+        shell(f"input tap {x} {y}")
+        time.sleep(3)
+        picture("7-keyboard")
+        shell("input keyevent 4")
+        time.sleep(1)
 
     # The note is still there when the app is opened again.
     shell(f"am force-stop {APP}")
     shell(f"am start -W -n {APP}/.MainActivity")
-    wait_for("the app to open again with the note", lambda: find("Untitled"), 60)
+    wait_for("the app to open again on the page", lambda: find("Handwriting page"), 60)
     time.sleep(2)
-    picture("7-again")
+    picture("8-again")
     for _ in range(6):
         if APP not in shell("dumpsys window | grep mCurrentFocus"):
             break
@@ -186,6 +196,6 @@ except subprocess.TimeoutExpired as e:
 finally:
     log.kill()
     lines = open("tablet.log", errors="replace").read().splitlines()
-    ours = [l for l in lines if re.search(r"FATAL|panicked|AndroidRuntime: |RustStdoutStderr|chromium: |lowmemorykiller|Watchdog|ANR in", l)]
+    ours = [l for l in lines if re.search(r"FATAL|panicked|AndroidRuntime: |chromium: |lowmemorykiller|Watchdog|ANR in", l)]
     print("\n".join(l[:300] for l in ours[-60:]))
 sys.exit(1 if failed else 0)
