@@ -783,6 +783,8 @@ select.dropdown {
 .learn-status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 0; animation: learn-pulse 1.2s ease-in-out infinite; }
 .learn-status.is-error { color: #c0392b; cursor: pointer; }
 .learn-status.is-error::before { background: #c0392b; animation: none; }
+.learn-status.is-missing { cursor: pointer; }
+.learn-status.is-missing::before { background: var(--text-faint); animation: none; }
 
 /* ---------- Ecosystem: the pill in the title bar and the sidebar pane ---------- */
 

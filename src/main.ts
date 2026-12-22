@@ -493,9 +493,14 @@ function renderStatus() {
   const tab = active;
   if (learnStatus.busy || learnStatus.error) {
     const s = document.createElement("div");
-    s.className = `status-bar-item learn-status${learnStatus.error && !learnStatus.busy ? " is-error" : ""}`;
-    s.textContent = learnStatus.busy ? `${learnStatus.busy}...` : "AI error";
-    if (learnStatus.error && !learnStatus.busy) {
+    // Without Claude Code there is nothing wrong to report, only something to choose.
+    const missing = !learnStatus.busy && !!learnStatus.error?.startsWith("Could not start Claude Code");
+    s.className = `status-bar-item learn-status${learnStatus.busy ? "" : missing ? " is-missing" : " is-error"}`;
+    s.textContent = learnStatus.busy ? `${learnStatus.busy}...` : missing ? "Set up AI" : "AI error";
+    if (missing) {
+      s.title = "Claude Code isn't on this computer. Install it, choose a local model or turn AI off in Settings.";
+      s.onclick = () => showSettings("ai");
+    } else if (learnStatus.error && !learnStatus.busy) {
       const err = learnStatus.error;
       s.title = err;
       s.onclick = () => void message(err, { title: "Perpetual", kind: "error" });

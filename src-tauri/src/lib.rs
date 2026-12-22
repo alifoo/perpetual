@@ -302,8 +302,12 @@ fn claude_bin(custom: Option<String>) -> PathBuf {
     if let Some(p) = custom.filter(|p| !p.trim().is_empty()) {
         return PathBuf::from(p.trim());
     }
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
     [
+        #[cfg(windows)]
+        format!("{home}\\.local\\bin\\claude.exe"),
+        #[cfg(windows)]
+        format!("{home}\\AppData\\Roaming\\npm\\claude.cmd"),
         format!("{home}/.local/bin/claude"),
         format!("{home}/.claude/local/claude"),
         "/opt/homebrew/bin/claude".to_string(),
