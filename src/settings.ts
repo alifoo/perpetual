@@ -1,5 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { keys } from "./keys";
 import { resizableDialog } from "./resize";
 import type { SyncInfo } from "./sync";
 
@@ -238,7 +239,7 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
         ),
         item(
           "Window layout",
-          "Free: the windows float over the note. Auto stack: they stack in a column beside it (⌘⇧L).",
+          keys("Free: the windows float over the note. Auto stack: they stack in a column beside it (⌘⇧L)."),
           dropdown(
             [
               ["free", "Free"],
@@ -418,7 +419,8 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       );
     } else if (section === "shortcuts") {
       title.textContent = "Shortcuts";
-      for (const [key, what] of SHORTCUTS) {
+      for (const [mac, what] of SHORTCUTS) {
+        const key = keys(mac);
         const k = document.createElement("kbd");
         k.textContent = key;
         content.append(item(what, "", k));

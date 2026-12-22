@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import { icon } from "./icons";
+import { keys } from "./keys";
 import { inkEffects, inkRanges } from "./editor";
 import { forgetHand, handFont, handStats, learnLine, loadHand, onHandChange, setHandFont } from "./hand";
 import {
@@ -371,7 +372,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   const penBtn = tool("pen", "Pen", "pencil");
   const drawBtn = tool("draw", "Draw: nothing is read as text. Hold the pen still at the end to straighten a shape", "shapes");
   const eraseBtn = tool("eraser", "Eraser: touch a stroke to remove it", "eraser");
-  const undoBtn = tool("undo", "Undo the last stroke (⌘Z)", "undo");
+  const undoBtn = tool("undo", keys("Undo the last stroke (⌘Z)"), "undo");
   const brushBtn = tool("brush", "Brush: stabilization and pressure", "brush");
   brushBtn.onclick = () => openBrushPanel(brushBtn);
   const fontBtns = FONTS.map((f, i) => {

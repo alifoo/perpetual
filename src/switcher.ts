@@ -1,4 +1,5 @@
 import { kindOf } from "./kinds";
+import { keys } from "./keys";
 import { resizableDialog } from "./resize";
 import { vault, type VaultFile } from "./vault";
 
@@ -35,7 +36,7 @@ export function openSwitcher(h: SwitcherHandlers) {
       <div class="prompt-input-container"><input class="prompt-input" placeholder="Type a file name..." spellcheck="false"></div>
       <div class="prompt-results"></div>
       <div class="prompt-instructions">
-        <span><kbd>↑↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>⌘↵</kbd> new tab</span><span><kbd>⇧↵</kbd> create</span><span><kbd>esc</kbd> close</span>
+        <span><kbd>↑↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>${keys("⌘↵")}</kbd> new tab</span><span><kbd>${keys("⇧↵")}</kbd> create</span><span><kbd>esc</kbd> close</span>
       </div>
     </div>`;
   const input = bg.querySelector("input") as HTMLInputElement;
@@ -63,7 +64,7 @@ export function openSwitcher(h: SwitcherHandlers) {
         const el = document.createElement("div");
         el.className = `suggestion-item${i === sel ? " is-selected" : ""}`;
         if ("create" in it) {
-          el.innerHTML = '<span class="suggestion-content">Create note: <b></b></span><span class="suggestion-hint">⇧↵</span>';
+          el.innerHTML = `<span class="suggestion-content">Create note: <b></b></span><span class="suggestion-hint">${keys("⇧↵")}</span>`;
           (el.querySelector("b") as HTMLElement).textContent = it.create;
         } else {
           el.innerHTML = '<div class="suggestion-content"><div class="suggestion-title"></div><div class="suggestion-note"></div></div>';

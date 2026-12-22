@@ -15,6 +15,8 @@ Download and install: [INSTALL.md](INSTALL.md) or [tryperpetual.app](https://try
 
 ## Features
 
+Shortcuts are written for the Mac. On Windows and Linux, ⌘ is Ctrl, ⇧ is Shift and ⌥ is Alt.
+
 - Markdown editing and reading, with `[[wikilinks]]`, embeds, callouts, tasks, tables and LaTeX equations (`$x^2$`, `$$...$$`). Renaming a note updates the links to it.
 - Opens canvases (JSON Canvas), bases, images, audio, video and PDF.
 - Graph of the vault, full-text search and quick open (⌘O).

@@ -1,5 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { keys } from "../keys";
 import { fileName, kindOf } from "../kinds";
 import { renderMarkdown } from "../markdown";
 import { resolveLink, splitFrontmatter, vault } from "../vault";
@@ -55,7 +56,7 @@ export function renderCanvas(
   try {
     data = JSON.parse(text || "{}");
   } catch (e) {
-    container.innerHTML = `<div class="view-error">This canvas is not valid JSON: ${String(e)}<br>⌘E opens the text to fix it.</div>`;
+    container.innerHTML = `<div class="view-error">This canvas is not valid JSON: ${String(e)}<br>${keys("⌘E")} opens the text to fix it.</div>`;
     return;
   }
   const nodes = data.nodes ?? [];

@@ -1,5 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { parse as parseYaml } from "yaml";
+import { keys } from "../keys";
 import { kindOf, relTo } from "../kinds";
 import { resolveLink, vault, type VaultFile } from "../vault";
 import { compareValues, type Ctx, display, evalFilter, FileRef, LinkRef, makeCtx, propValue } from "./baseExpr";
@@ -42,7 +43,7 @@ export function renderBase(container: HTMLElement, text: string, path: string, o
   try {
     doc = (parseYaml(text || "{}") as BaseDoc) ?? {};
   } catch (e) {
-    container.innerHTML = `<div class="view-error">This base is not valid YAML: ${String(e)}<br>⌘E opens the text to fix it.</div>`;
+    container.innerHTML = `<div class="view-error">This base is not valid YAML: ${String(e)}<br>${keys("⌘E")} opens the text to fix it.</div>`;
     return;
   }
   if (!vault.root) {

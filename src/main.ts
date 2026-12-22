@@ -44,6 +44,7 @@ import { openSwitcher } from "./switcher";
 import { createTree } from "./tree";
 import { promptText, showMenu } from "./ui";
 import { backlinksOf, dropFile, loadVault, onVaultChange, resolveLink, updateNote, vault } from "./vault";
+import { isMac, keys } from "./keys";
 import { movesFor, rewriteLinks } from "./relink";
 import { renderBase } from "./views/base";
 import { renderCanvas } from "./views/canvas";
@@ -51,8 +52,8 @@ import { renderGraph } from "./views/graph";
 import { renderMedia } from "./views/media";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const isMac = navigator.userAgent.includes("Mac");
 document.documentElement.classList.add(isMac ? "mod-macos" : "mod-other");
+for (const el of document.querySelectorAll<HTMLElement>("[title]")) el.title = keys(el.title);
 
 for (const el of document.querySelectorAll<HTMLElement>("[data-icon]")) el.innerHTML = icon(el.dataset.icon as IconName);
 
@@ -226,7 +227,7 @@ function renderTabs() {
       el.className = `workspace-tab-header${t === active ? " is-active" : ""}`;
       el.innerHTML = `<div class="workspace-tab-header-inner">${t.nav.special === "graph" ? icon("graph", "tab-icon") : ""}<div class="workspace-tab-header-inner-title"></div><div class="workspace-tab-header-status">${
         isDirty(t) ? '<span class="dirty-dot"></span>' : ""
-      }</div><div class="workspace-tab-header-inner-close-button" title="Close (⌘W)">${icon("x")}</div></div>`;
+      }</div><div class="workspace-tab-header-inner-close-button" title="${keys("Close (⌘W)")}">${icon("x")}</div></div>`;
       (el.querySelector(".workspace-tab-header-inner-title") as HTMLElement).textContent = tabTitle(t);
       el.title = t.nav.path ?? tabTitle(t);
       el.onmousedown = (e) => {
@@ -297,7 +298,7 @@ function renderView(fresh = false) {
   const toggle = $("mode-toggle");
   toggle.hidden = !isText(tab.kind) || tab.ink !== "off";
   toggle.innerHTML = icon(tab.mode === "edit" ? "book" : "pencil");
-  toggle.title = tab.mode === "edit" ? "Read (⌘E)" : "Edit (⌘E)";
+  toggle.title = keys(tab.mode === "edit" ? "Read (⌘E)" : "Edit (⌘E)");
   $("more").hidden = !tab.nav.path;
 
   if (tab.nav.special === "graph") {
@@ -479,7 +480,7 @@ function renderEmpty() {
   for (const [label, key, run] of actions) {
     const a = document.createElement("div");
     a.className = "empty-state-action";
-    a.textContent = `${label} (${key})`;
+    a.textContent = `${label} (${keys(key)})`;
     a.onclick = run;
     list.append(a);
   }
@@ -645,7 +646,7 @@ function renderLearn() {
   $("belt-map").classList.toggle("is-active", settings.showMap);
   const layoutButton = $("belt-layout");
   layoutButton.classList.toggle("is-active", settings.layout === "stack");
-  layoutButton.title = settings.layout === "stack" ? "Auto stack: on (⌘⇧L)" : "Auto stack: off (⌘⇧L)";
+  layoutButton.title = keys(settings.layout === "stack" ? "Auto stack: on (⌘⇧L)" : "Auto stack: off (⌘⇧L)");
   const review = $("belt-review") as HTMLButtonElement;
   review.disabled = tab.kind !== "markdown" || !tab.nav.path;
   review.classList.toggle("is-busy", !!rel && reviewing(rel));
