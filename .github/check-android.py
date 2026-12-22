@@ -72,16 +72,23 @@ def screen():
     return found
 
 
-def find(name):
-    return next((bounds for n, bounds in screen() if n.startswith(name)), None)
+def find(name, exact=False):
+    return next((bounds for n, bounds in screen() if (n == name if exact else n.startswith(name))), None)
+
+
+def in_files(name):
+    """The note in the list of files, and not its tab or its title."""
+    names = screen()
+    after = next((i for i, (n, _) in enumerate(names) if n == "Collapse all"), 0)
+    return next((b for n, b in names[after:] if n == name), None)
 
 
 def middle(b):
     return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
 
 
-def tap(name):
-    b = wait_for(f"“{name}” on the screen", lambda: find(name), 60)
+def tap(name, exact=False):
+    b = wait_for(f"“{name}” on the screen", lambda: find(name, exact), 60)
     if b:
         x, y = middle(b)
         shell(f"input tap {x} {y}")
@@ -139,9 +146,7 @@ def main(apk, newer):
         print(shell(f"ls -R {NOTES}"))
 
     # A long press on a note, and back.
-    names = screen()
-    after = next((i for i, (n, _) in enumerate(names) if n == "Collapse all"), 0)
-    b = next((b for n, b in names[after:] if n == "Untitled"), None)
+    b = in_files("Untitled")
     if check(bool(b), "the note in the files"):
         x, y = middle(b)
         shell(f"input swipe {x} {y} {x} {y} 900")
@@ -150,6 +155,20 @@ def main(apk, newer):
             shell("input keyevent 4")
             time.sleep(1)
             check(not find("Rename"), "back closes the menu")
+
+    # A second note, deleted.
+    tap("New note")
+    b = wait_for("a second note", lambda: in_files("Untitled 1"), 20)
+    if b:
+        x, y = middle(b)
+        shell(f"input swipe {x} {y} {x} {y} 900")
+        tap("Delete...")
+        time.sleep(1)
+        picture("5b-delete")
+        # Android writes the buttons of its dialogs in capitals before version 12.
+        tap("Delete", exact=True)
+        wait_for("the deleted note out of the list", lambda: not in_files("Untitled 1"), 20)
+        check(shell(f"ls -A {NOTES}/.trash") == "Untitled 1.md", "the deleted note in .trash")
 
     # Upright and back.
     shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")

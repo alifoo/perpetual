@@ -913,6 +913,7 @@ const tree = createTree($("tree"), {
   open: (p, n) => void openPath(p, n),
   context: (e, path, isDir) => {
     const reveal = onDisk(path);
+    const remove = isMobile ? [{ label: "Delete...", danger: true, run: () => void askDelete(path) }] : [];
     const items = isDir
       ? [
           { label: "New note", run: () => void newNote(path) },
@@ -920,12 +921,14 @@ const tree = createTree($("tree"), {
           "separator" as const,
           { label: "Rename...", run: () => void askRename(path) },
           ...reveal.slice(1),
+          ...remove,
         ]
       : [
           { label: "Open in new tab", run: () => void openPath(path, true) },
           "separator" as const,
           { label: "Rename...", run: () => void askRename(path) },
           ...reveal,
+          ...remove,
         ];
     showMenu(e.clientX, e.clientY, items);
   },
@@ -941,6 +944,36 @@ async function askRename(path: string) {
   try {
     await renamePath(path, name);
     await tree.refresh();
+  } catch (e) {
+    await message(String(e), { title: "Perpetual", kind: "error" });
+  }
+}
+
+/** On a tablet nothing else deletes files: a note or folder goes to .trash, which no list shows. */
+async function askDelete(path: string) {
+  const kind = kindOf(path);
+  const name = kind ? baseName(path) : fileName(path);
+  const sure = await ask(`Delete “${name}”? There is no way to bring it back on this tablet yet.`, { title: "Delete", kind: "warning", okLabel: "Delete", cancelLabel: "Cancel" });
+  if (!sure || !vault.root) return;
+  const gone = (p: string | null) => p === path || !!p?.startsWith(`${path}/`);
+  try {
+    for (const t of tabs.filter((t) => gone(t.nav.path))) await closeTab(t);
+    for (const t of tabs) {
+      t.back = t.back.filter((n) => !gone(n.path));
+      t.fwd = t.fwd.filter((n) => !gone(n.path));
+    }
+    const trash = joinPath(vault.root, ".trash");
+    if (!(await invoke<boolean>("exists", { path: trash }))) await invoke("create_dir", { path: trash });
+    const to = await uniquePath(trash, name, kind ? extOf(path) : "");
+    const [from, into] = [relTo(vault.root, path), relTo(vault.root, to)];
+    const moves = from && into ? movesFor(vault.files.map((f) => f.rel), from, into) : new Map<string, string>();
+    await invoke("rename_path", { from: path, to });
+    // A new note with the same name must not find the strokes of this one.
+    moveKnowledge(moves);
+    moveInk(moves);
+    await loadVault(vault.root);
+    await tree.refresh();
+    renderBreadcrumb(active);
   } catch (e) {
     await message(String(e), { title: "Perpetual", kind: "error" });
   }
