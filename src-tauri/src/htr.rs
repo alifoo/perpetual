@@ -1,0 +1,269 @@
+//! Handwriting recognition on every system, with Perpetual's own model. It reads the pen's path
+//! (the order and direction of the strokes), not a picture of them: a small network trained in
+//! `ml/` and run here with tract, in pure Rust, so macOS, Windows and Linux read the same way,
+//! offline, in a few milliseconds a row. What the network sees is turned into text by
+//! `decode.rs`, which prefers real words and the words of the person's own notes.
+//!
+//! The steps from strokes to model input are `ml/features.py`; the two are kept equal by the
+//! fixture test at the bottom of this file.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+use tract_onnx::prelude::*;
+
+use crate::decode::{decode, Language, List, Tuning, Words};
+
+/// The characters the model writes, in its output order after the CTC blank (`ml/synth.py`).
+const CHARSET: &str = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇ.,;:!?'\"-()/%&+=*#@$<>[]_";
+const MODEL_FILE: &str = "htr.onnx";
+/// Distance between resampled points, in rows.
+const STEP: f64 = 0.03;
+/// Input points per output frame (two convolutions with stride 2).
+const FRAME: usize = 4;
+
+/// What a row of handwriting says, and where each character of it is on the page.
+#[derive(serde::Serialize, Default, Debug)]
+pub struct Reading {
+    text: String,
+    chars: Vec<CharBox>,
+}
+
+#[derive(serde::Serialize, Debug)]
+pub struct CharBox {
+    /// Index of the character in `text`, counted in characters.
+    i: usize,
+    /// Left and width on the page, in page units.
+    x: f64,
+    w: f64,
+}
+
+static MODEL: OnceLock<Mutex<Option<InferenceModel>>> = OnceLock::new();
+
+fn model(path: &Path) -> Result<InferenceModel, String> {
+    let cell = MODEL.get_or_init(|| Mutex::new(None));
+    let mut slot = cell.lock().map_err(|e| e.to_string())?;
+    if slot.is_none() {
+        let m = tract_onnx::onnx().model_for_path(path).map_err(|e| format!("loading the handwriting model: {e}"))?;
+        *slot = Some(m);
+    }
+    Ok(slot.as_ref().map(Clone::clone).unwrap_or_default())
+}
+
+/// One row's strokes as the model's input: `[dx, dy, y, pen]` per point, and each point's page x.
+/// `strokes` hold page points as `x, y, pressure, ms` fours; `baseline` and `row_h` place them on the row.
+pub fn features(strokes: &[Vec<f64>], baseline: f64, row_h: f64) -> (Vec<[f32; 4]>, Vec<f64>) {
+    let mut rows = Vec::new();
+    let mut xs = Vec::new();
+    let mut prev: Option<(f32, f32)> = None;
+    let mut first = true;
+    for st in strokes {
+        let pts: Vec<(f64, f64)> = st.chunks(4).filter(|c| c.len() >= 2).map(|c| (c[0] / row_h, (c[1] - baseline) / row_h)).collect();
+        if pts.is_empty() {
+            continue;
+        }
+        for (pi, (x, y)) in resample(&pts).into_iter().enumerate() {
+            let (dx, dy) = match prev {
+                None => (0.0, 0.0),
+                Some((px, py)) => (x - px, y - py),
+            };
+            let pen = if pi == 0 && !first { 1.0 } else { 0.0 };
+            rows.push([
+                (dx / STEP as f32).clamp(-60.0, 60.0),
+                (dy / STEP as f32).clamp(-60.0, 60.0),
+                y * 3.0,
+                pen,
+            ]);
+            xs.push(x as f64 * row_h);
+            prev = Some((x, y));
+        }
+        first = false;
+    }
+    (rows, xs)
+}
+
+/// Points every STEP along the path, its first and last kept (`ml/features.py: resample`).
+fn resample(pts: &[(f64, f64)]) -> Vec<(f32, f32)> {
+    let f = |p: (f64, f64)| (p.0 as f32, p.1 as f32);
+    if pts.len() < 2 {
+        return vec![f(pts[0])];
+    }
+    let mut cum = vec![0.0];
+    for w in pts.windows(2) {
+        let d = ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt();
+        cum.push(cum.last().copied().unwrap_or(0.0) + d);
+    }
+    let total = *cum.last().unwrap_or(&0.0);
+    if total < STEP {
+        return if total > 1e-6 { vec![f(pts[0]), f(pts[pts.len() - 1])] } else { vec![f(pts[0])] };
+    }
+    let n = (total / STEP).floor() as usize;
+    let mut at: Vec<f64> = (0..=n).map(|k| k as f64 * STEP).collect();
+    if total - at[n] > STEP * 0.25 {
+        at.push(total);
+    }
+    let mut out = Vec::with_capacity(at.len());
+    let mut j = 0;
+    for a in at {
+        while j + 2 < cum.len() && cum[j + 1] < a {
+            j += 1;
+        }
+        let (c0, c1) = (cum[j], cum[j + 1]);
+        let t = if c1 > c0 { ((a - c0) / (c1 - c0)).clamp(0.0, 1.0) } else { 0.0 };
+        let (p0, p1) = (pts[j], pts[j + 1]);
+        out.push(f((p0.0 + (p1.0 - p0.0) * t, p0.1 + (p1.1 - p0.1) * t)));
+    }
+    out
+}
+
+/// Log-probabilities per frame and character, `[frames][1 + CHARSET]`.
+fn run(model_path: &Path, feats: &[[f32; 4]]) -> Result<Vec<Vec<f32>>, String> {
+    let t = feats.len();
+    let plan = model(model_path)?
+        .with_input_fact(0, f32::fact([1, t, 4]).into())
+        .and_then(|m| m.into_optimized())
+        .and_then(|m| m.into_runnable())
+        .map_err(|e| e.to_string())?;
+    let flat: Vec<f32> = feats.iter().flatten().copied().collect();
+    let input = tract_ndarray::Array3::from_shape_vec((1, t, 4), flat).map_err(|e| e.to_string())?;
+    let out = plan.run(tvec!(input.into_tensor().into())).map_err(|e| e.to_string())?;
+    let view = out[0].to_plain_array_view::<f32>().map_err(|e| e.to_string())?;
+    let shape = view.shape().to_vec();
+    let (frames, classes) = (shape[1], shape[2]);
+    let data: Vec<f32> = view.iter().copied().collect();
+    Ok((0..frames).map(|f| data[f * classes..(f + 1) * classes].to_vec()).collect())
+}
+
+static LANGUAGE: OnceLock<Language> = OnceLock::new();
+
+/// The word lists of `ml/words.py`, next to the model. Without them rows are read letter by letter.
+fn language(dir: &Path) -> &'static Language {
+    LANGUAGE.get_or_init(|| {
+        let file = |name: String| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        Language::new(&["pt", "en"].map(|l| List::parse(&file(format!("words-{l}.txt")), &file(format!("pairs-{l}.txt")))))
+    })
+}
+
+/// The words inside names of notes and concepts ("Física quântica" gives two), each once.
+fn own_words(names: &[String]) -> Words {
+    let mut words: Vec<String> = names
+        .iter()
+        .flat_map(|n| n.split(|c: char| !c.is_alphabetic() && c != '-' && c != '\''))
+        .map(|w| w.trim_matches(['-', '\'']).to_lowercase())
+        .filter(|w| w.chars().count() > 1)
+        .collect();
+    words.sort();
+    words.dedup();
+    Words::new(words.iter().map(|w| (w.as_str(), 1.0)))
+}
+
+/// Reads one row of handwriting. `dir` holds the model and the word lists; `names` are the person's
+/// notes and concepts, whose words are preferred.
+pub fn read(dir: &Path, names: &[String], strokes: &[Vec<f64>], baseline: f64, row_h: f64) -> Result<Reading, String> {
+    let (feats, xs) = features(strokes, baseline, row_h);
+    if feats.len() < 4 {
+        return Ok(Reading::default());
+    }
+    let lp = run(&dir.join(MODEL_FILE), &feats)?;
+    let chars: Vec<char> = CHARSET.chars().collect();
+    let decoded = decode(&lp, &chars, language(dir), &own_words(names), &Tuning::default());
+    // Collapse runs of spaces and trim, keeping each character's frame.
+    let mut kept: Vec<(char, usize)> = Vec::new();
+    for (c, f) in decoded {
+        if c == ' ' && kept.last().is_none_or(|(p, _)| *p == ' ') {
+            continue;
+        }
+        kept.push((c, f));
+    }
+    while kept.last().is_some_and(|(c, _)| *c == ' ') {
+        kept.pop();
+    }
+    let at = |f: usize| xs[(f * FRAME + FRAME / 2).min(xs.len() - 1)];
+    let chars = kept
+        .iter()
+        .enumerate()
+        .map(|(i, &(_, f))| {
+            let x = at(f);
+            let next = kept.get(i + 1).map(|&(_, g)| at(g)).unwrap_or(x + row_h * 0.25);
+            CharBox { i, x: x.min(next), w: (next - x).abs().max(1.0) }
+        })
+        .collect();
+    Ok(Reading { text: kept.iter().map(|(c, _)| *c).collect(), chars })
+}
+
+fn resources(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    app.path().resolve("resources", tauri::path::BaseDirectory::Resource).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ink_read(app: tauri::AppHandle, strokes: Vec<Vec<f64>>, baseline: f64, row_h: f64, words: Vec<String>) -> Result<Reading, String> {
+    let dir = resources(&app)?;
+    tokio::task::spawn_blocking(move || read(&dir, &words, &strokes, baseline, row_h)).await.map_err(|e| e.to_string())?
+}
+
+/// Loads the model and the word lists before the first row is written, so the first reading is as
+/// quick as the rest.
+#[tauri::command]
+pub async fn ink_read_warm(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = resources(&app)?;
+    tokio::task::spawn_blocking(move || {
+        language(&dir);
+        model(&dir.join(MODEL_FILE)).map(|_| ())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `tests/features.json` is written by `ml/fixtures.py`: strokes in page units and the features
+    /// Python computes for them. Both sides must agree.
+    #[test]
+    fn features_match_python() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/features.json");
+        let raw = std::fs::read_to_string(&path).expect("fixtures");
+        let cases: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
+        for case in cases {
+            let strokes: Vec<Vec<f64>> = serde_json::from_value(case["strokes"].clone()).unwrap();
+            let want: Vec<[f32; 4]> = serde_json::from_value(case["features"].clone()).unwrap();
+            let baseline = case["baseline"].as_f64().unwrap();
+            let row_h = case["row_h"].as_f64().unwrap();
+            let (got, _) = features(&strokes, baseline, row_h);
+            assert_eq!(got.len(), want.len(), "point count");
+            for (g, w) in got.iter().zip(want.iter()) {
+                for k in 0..4 {
+                    assert!((g[k] - w[k]).abs() < 2e-3, "{g:?} vs {w:?}");
+                }
+            }
+        }
+    }
+
+    /// With `HTR_DIR` set to a folder with the model and the word lists, reads the fixture lines and
+    /// prints the text and the time each took.
+    #[test]
+    fn reads_fixture_lines() {
+        let Ok(dir) = std::env::var("HTR_DIR") else { return };
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/features.json");
+        let cases: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let t0 = std::time::Instant::now();
+        language(Path::new(&dir));
+        eprintln!("word lists: {:?}", t0.elapsed());
+        for case in cases {
+            let strokes: Vec<Vec<f64>> = serde_json::from_value(case["strokes"].clone()).unwrap();
+            let t0 = std::time::Instant::now();
+            let r = read(Path::new(&dir), &[], &strokes, case["baseline"].as_f64().unwrap(), case["row_h"].as_f64().unwrap()).unwrap();
+            assert_eq!(r.text.chars().count(), r.chars.len());
+            eprintln!("{:?} -> {:?} ({:?})", case["text"].as_str().unwrap_or(""), r.text, t0.elapsed());
+        }
+    }
+
+    #[test]
+    fn splits_names_into_words() {
+        let words = own_words(&["Física quântica (aula 3)".into(), "física".into(), "- R".into()]);
+        let one = own_words(&["física quântica aula".into()]);
+        assert_eq!(format!("{words:?}"), format!("{one:?}"));
+    }
+}

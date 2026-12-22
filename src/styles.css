@@ -857,3 +857,19 @@ select.dropdown {
 .ink-brush-value { font-weight: 600; font-variant-numeric: tabular-nums; }
 .ink-brush-range { width: 100%; margin: 4px 0 8px; accent-color: var(--text-muted); }
 .ink-brush-check { display: flex; gap: 7px; align-items: center; margin-top: 5px; cursor: pointer; }
+
+/* Teaching the page your handwriting (inkTeach.ts). */
+.ink-teach-shade { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.28); display: flex; align-items: center; justify-content: center; }
+.ink-teach {
+  width: 800px; max-width: calc(100vw - 32px); padding: 16px 20px 14px; border-radius: 12px;
+  background: var(--background-primary); border: 1px solid var(--background-modifier-border);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22); color: var(--text-normal); font-size: 13px;
+}
+.ink-teach-title { font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+.ink-teach-prompt { font-family: var(--font-text); font-size: 20px; margin: 4px 0 8px; }
+.ink-teach-canvas { display: block; max-width: 100%; border-radius: 8px; border: 1px solid var(--background-modifier-border); touch-action: none; cursor: crosshair; }
+.ink-teach-read { min-height: 20px; margin-top: 8px; color: var(--text-muted); }
+.ink-teach-buttons { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.ink-teach-score { flex: 1; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ink-teach-buttons button { padding: 5px 12px; border-radius: 7px; border: 1px solid var(--background-modifier-border); background: var(--background-primary); color: var(--text-normal); cursor: pointer; }
+.ink-teach-buttons button.is-primary { background: var(--text-normal); color: var(--background-primary); border-color: transparent; }

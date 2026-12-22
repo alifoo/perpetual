@@ -21,7 +21,7 @@ Download and install: [INSTALL.md](INSTALL.md) or [tryperpetual.app](https://try
 - AI that reads each note when you open or change it, through the [Claude Code](https://claude.com/claude-code) command on your computer or any local model with an OpenAI-compatible server (llama.cpp, Ollama, LM Studio). It can also be off.
 - "Review with AI" (⌘⇧R) checks a note for mistakes and asks you questions about it.
 - Sync between computers through git and a private GitHub repository (Settings, Sync).
-- Handwriting (⌘⇧H): a page beside the note, or in its place, where the note is written by hand. Write on it with a mouse or pen tablet and each line becomes text in the note as you write, underlined in blue. The rest of the note starts in one of three handwriting fonts and moves to your own letters, size and slant as the page learns them from what you write. Recognition runs on your computer through Apple Vision, so for now it works on macOS only.
+- Handwriting (⌘⇧H): a page beside the note, or in its place, where you write with a mouse or pen tablet. Each line becomes text in the note as you write, underlined in blue, and the rest of the note is drawn on the page in one of three handwriting fonts. A small model made for Perpetual reads the pen's strokes on your computer, offline, in Portuguese and English. It prefers words you already use in your notes' names.
 
 ## Build from source
 
@@ -33,8 +33,8 @@ pnpm tauri dev      # run it
 pnpm tauri build    # make the installer, in src-tauri/target/release/bundle
 ```
 
-The app is TypeScript with no framework (`src/`, CodeMirror for the editor) and a small Rust side for files, the `claude` command, git and handwriting recognition (`src-tauri/src/`). `site/` is the website.
+The app is TypeScript with no framework (`src/`, CodeMirror for the editor) and a small Rust side for files, the `claude` command, git and handwriting recognition (`src-tauri/src/`). `ml/` trains the handwriting model, and `site/` is the website.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The word lists the handwriting reader uses come from [Tatoeba](https://tatoeba.org) sentences ([CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/)).

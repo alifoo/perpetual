@@ -1,0 +1,45 @@
+deploy no Kubernetes
+Postgres com pgvector
+TCP e UDP na camada 4
+aula de Vygotsky e Piaget
+estudar CTC e LSTM
+API da Anthropic
+LGPD e a ANPD
+prova do ENEM em novembro
+teorema de Bayes e MCMC
+Dostoiévski e Tchekhov
+usar Tauri com Rust
+o paper do Bahdanau
+gradiente e backprop
+ferramenta de OCR no iPad
+servidor Redis e Kafka
+curso do MIT sobre SVD
+MRR e churn do trimestre
+cálculo do CMV
+lei de Kirchhoff
+transformada de Fourier e FFT
+embeddings do BERT
+mitose e citocinese
+enzima ATPase
+tabela no Airtable
+rever o Zettelkasten
+Raft e Paxos
+the CAP theorem and CRDTs
+gRPC vs GraphQL
+backpropagation through time
+Dijkstra and Bellman
+Kahneman and Tversky
+OAuth tokens and JWT
+eigenvectors of a matrix
+Wittgenstein, Tractatus
+mRNA and tRNA
+a webhook from Stripe
+the Krebs cycle and NADH
+CSS grid and flexbox
+Hofstadter wrote GEB
+Bourdieu, habitus
+Nyquist and Shannon
+softmax with logits
+Terraform on AWS
+Zod schemas in TypeScript
+the Pomodoro method

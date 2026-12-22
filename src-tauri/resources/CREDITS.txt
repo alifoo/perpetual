@@ -1,0 +1,7 @@
+words-pt.txt, words-en.txt, pairs-pt.txt and pairs-en.txt are word counts made from the sentences of
+Tatoeba (https://tatoeba.org), licensed under CC BY 2.0 FR
+(https://creativecommons.org/licenses/by/2.0/fr/). The sentences were counted, not copied.
+
+htr.onnx is Perpetual's handwriting model (MIT). It was trained on lines drawn with the Hershey
+fonts and with handwriting fonts under the SIL Open Font License (Google Fonts and the EMS fonts
+in Inkscape), writing Tatoeba sentences and public-domain books from Project Gutenberg.

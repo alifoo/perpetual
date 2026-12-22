@@ -1,0 +1,146 @@
+//! Letters misread with and without the word search, on the lines of `decode_eval.py`.
+//!
+//!   rustc -O --edition 2021 ml/decode_eval.rs -o ml/data/eval/run
+//!   ml/data/eval/run ml/data/eval src-tauri/resources/words-pt.txt src-tauri/resources/words-en.txt [--grid] [--only=notes]
+
+#[allow(dead_code)]
+#[path = "../src-tauri/src/decode.rs"]
+mod decode;
+
+use decode::{decode, Language, List, Tuning, Words};
+use std::collections::BTreeMap;
+
+const CHARSET: &str = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇ.,;:!?'\"-()/%&+=*#@$<>[]_";
+
+struct Line {
+    kind: String,
+    text: String,
+    lp: Vec<Vec<f32>>,
+}
+
+fn greedy(lp: &[Vec<f32>], chars: &[char]) -> String {
+    let mut prev = 0;
+    let mut out = String::new();
+    for row in lp {
+        let best = (0..row.len()).max_by(|&a, &b| row[a].total_cmp(&row[b])).unwrap();
+        if best != 0 && best != prev {
+            out.push(chars[best - 1]);
+        }
+        prev = best;
+    }
+    out
+}
+
+fn edit(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut d: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = d[0];
+        d[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let next = (d[j + 1] + 1).min(d[j] + 1).min(diagonal + (ca != *cb) as usize);
+            diagonal = std::mem::replace(&mut d[j + 1], next);
+        }
+    }
+    d[b.len()]
+}
+
+/// Characters misread per kind of line, reading in parallel.
+fn score(lines: &[Line], read: impl Fn(&Line) -> String + Sync) -> (BTreeMap<String, f64>, Vec<String>) {
+    let threads = 4;
+    let read = &read;
+    let texts: Vec<String> = std::thread::scope(|s| {
+        let jobs: Vec<_> = lines.chunks(lines.len().div_ceil(threads)).map(|part| s.spawn(move || part.iter().map(read).collect::<Vec<_>>())).collect();
+        jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
+    });
+    let mut sums: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for (l, t) in lines.iter().zip(&texts) {
+        for k in [l.kind.as_str(), "all"] {
+            let e = sums.entry(k.to_string()).or_default();
+            e.0 += edit(t, &l.text);
+            e.1 += l.text.chars().count();
+        }
+    }
+    (sums.into_iter().map(|(k, (e, n))| (k, 100.0 * e as f64 / n as f64)).collect(), texts)
+}
+
+fn show(name: &str, s: &BTreeMap<String, f64>) {
+    let cells: Vec<String> = s.iter().map(|(k, v)| format!("{k} {v:5.2}%")).collect();
+    println!("{name:44} {}", cells.join("  "));
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let dir = &args[0];
+    let grid = args.iter().any(|a| a == "--grid");
+    // --only=number shows the changed lines of one kind.
+    let only = args.iter().find_map(|a| a.strip_prefix("--only=")).unwrap_or("");
+    let files: Vec<String> = args[1..].iter().filter(|a| !a.starts_with("--")).cloned().collect();
+    let chars: Vec<char> = CHARSET.chars().collect();
+    let classes = chars.len() + 1;
+    let bin = std::fs::read(format!("{dir}/lines.bin")).unwrap();
+    let floats: Vec<f32> = bin.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+    let mut at = 0;
+    let lines: Vec<Line> = std::fs::read_to_string(format!("{dir}/lines.tsv"))
+        .unwrap()
+        .lines()
+        .map(|l| {
+            let mut p = l.splitn(3, '\t');
+            let kind = p.next().unwrap().to_string();
+            let n: usize = p.next().unwrap().parse().unwrap();
+            let lp = floats[at..at + n * classes].chunks(classes).map(<[f32]>::to_vec).collect();
+            at += n * classes;
+            Line { kind, text: p.next().unwrap().to_string(), lp }
+        })
+        .collect();
+    let t0 = std::time::Instant::now();
+    let lists: Vec<List> = files
+        .iter()
+        .map(|f| List::parse(&std::fs::read_to_string(f).unwrap(), &std::fs::read_to_string(f.replace("words-", "pairs-")).unwrap()))
+        .collect();
+    let language = Language::new(&lists);
+    println!("{} lines; words {:?}, pairs {:?}, loaded in {:?}", lines.len(), lists.iter().map(|l| l.words.len()).collect::<Vec<_>>(), lists.iter().map(|l| l.pairs.len()).collect::<Vec<_>>(), t0.elapsed());
+    let own = Words::new([]);
+    let (plain, before) = score(&lines, |l| greedy(&l.lp, &chars));
+    show("letter by letter", &plain);
+    // Tuned on the even lines, reported on the odd ones.
+    let run = |set: &[Line], t: Tuning| score(set, |l| decode(&l.lp, &chars, &language, &own, &t).iter().map(|x| x.0).collect());
+    let mut best = Tuning::default();
+    if grid {
+        let (mut tune, mut test) = (Vec::new(), Vec::new());
+        for (i, l) in lines.into_iter().enumerate() {
+            // Kinds repeat every 8 lines.
+            if (i / 8) % 2 == 0 { tune.push(l) } else { test.push(l) }
+        }
+        let mut low = f64::MAX;
+        for language in [0.3, 0.4, 0.5, 0.6] {
+            for names in [1.0, 3.0, 8.0, 20.0] {
+                for unknown in [0.05, 0.1, 0.2, 0.35] {
+                    let t = Tuning { language, names, unknown, beam: 12, ..Tuning::default() };
+                    let (s, _) = run(&tune, t);
+                    // Random letters are left out: nobody writes them.
+                    let errors = s["modern"] * 2.0 + s["notes"] + s["outside"] + s["number"];
+                    if errors < low {
+                        low = errors;
+                        best = t;
+                        show(&format!("{language} {names} {unknown}"), &s);
+                    }
+                }
+            }
+        }
+        println!("best on the tuning half: {best:?}");
+        show("test half, letter by letter", &score(&test, |l| greedy(&l.lp, &chars)).0);
+        for beam in [8, 16, 32] {
+            let t0 = std::time::Instant::now();
+            let (s, _) = run(&test, Tuning { beam, ..best });
+            show(&format!("test half, beam {beam} ({:.1} ms a line)", 4.0 * t0.elapsed().as_secs_f64() * 1000.0 / test.len() as f64), &s);
+        }
+        return;
+    }
+    let (s, after) = run(&lines, best);
+    show("with the word search", &s);
+    for ((l, b), a) in lines.iter().zip(&before).zip(&after).filter(|((l, b), a)| b != a && (only.is_empty() || l.kind == only)).take(24) {
+        let (eb, ea) = (edit(b, &l.text), edit(a, &l.text));
+        println!("{} {:?}: {b:?} -> {a:?}", if ea < eb { "better" } else if ea > eb { "WORSE " } else { "same  " }, l.text);
+    }
+}

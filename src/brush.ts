@@ -33,6 +33,20 @@ export function setBrush(patch: Partial<Brush>) {
 /** Line width for a pressure from 0 to 1: a hairline with a light touch, about six times wider pressed hard. */
 export const lineWidth = (p: number, k: number) => (0.45 + 3.9 * Math.max(0, p) ** 1.3) * k;
 
+/**
+ * Where the pen really went, in the same flat points as the drawn stroke. The page draws the
+ * stabilized stroke and reads this one: smoothing rounds the corners that tell small letters apart.
+ */
+export class PenPath {
+  readonly pts: number[] = [];
+
+  add(x: number, y: number, pressure: number, ms: number) {
+    const n = this.pts.length;
+    if (n && Math.hypot(x - (this.pts[n - STRIDE] ?? 0), y - (this.pts[n - STRIDE + 1] ?? 0)) < 0.5) return;
+    this.pts.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(pressure * 100) / 100, Math.max(0, Math.round(ms)));
+  }
+}
+
 /** The real-time stabilizer of one stroke. Strength 0 passes the pen through untouched. */
 export class Stabilizer {
   private recent: [number, number][] = [];

@@ -81,6 +81,14 @@
     ],
     "category": "Productivity",
     "shortDescription": "A notebook for a lifetime of learning.",
-    "copyright": "© 2026 Perpetual"
+    "copyright": "© 2026 Perpetual",
+    "resources": [
+      "resources/CREDITS.txt",
+      "resources/htr.onnx",
+      "resources/words-pt.txt",
+      "resources/words-en.txt",
+      "resources/pairs-pt.txt",
+      "resources/pairs-en.txt"
+    ]
   }
 }

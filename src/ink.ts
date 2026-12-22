@@ -21,14 +21,17 @@ import {
   loadFonts,
 } from "./inkWrite";
 import { showMenu } from "./ui";
-import { brush, finishStroke, setBrush, speedPressure, Stabilizer } from "./brush";
+import { openTeach } from "./inkTeach";
+import { brush, finishStroke, PenPath, setBrush, speedPressure, Stabilizer } from "./brush";
 
 /**
  * The ink page: a white ruled sheet to write on with a mouse or a pen tablet, beside the note
  * or in its place. Each row of the ruling is one line of text. After every stroke the row is
- * read by the system's handwriting recognizer (Apple Vision, ink.rs) and its text replaces what
- * that row wrote in the note before, so the words fill in letter by letter. The recognizer
- * decides where words break. What came from handwriting is underlined in blue in the note.
+ * read by Perpetual's own handwriting model (htr.rs), which reads the pen's path on every
+ * system, and its text replaces what that row wrote in the note before, so the words fill in
+ * letter by letter. The model decides where words break. What came from handwriting is
+ * underlined in blue in the note. On macOS, `localStorage["perpetual.inkEngine"] = "vision"`
+ * reads with Apple Vision instead (ink.rs), to compare the two.
  *
  * The rest of the note is written on the page too, by hand (inkWrite.ts): in one of three
  * handwriting fonts at first, and more and more in the person's own letters as the page learns
@@ -41,14 +44,19 @@ import { brush, finishStroke, setBrush, speedPressure, Stabilizer } from "./brus
 
 export type InkMode = "off" | "ink" | "split";
 
-/** Rendered for the recognizer at this many pixels per page unit. */
+/** Rendered for Apple Vision at this many pixels per page unit. */
 const READ_SCALE = 2;
+
+/** Which recognizer reads the rows: Perpetual's own model, or Apple Vision to compare (macOS). */
+const ENGINE: "own" | "vision" = localStorage.getItem("perpetual.inkEngine") === "vision" ? "vision" : "own";
 
 /**
  * One stroke, pen down to pen up. `pts` is flat, four numbers a point: x and y in page units,
  * pressure 0 to 1, and milliseconds since the stroke began. `at` is when it began (epoch ms).
+ * `pts` is what the brush drew; `pen` is where the pen went, which is what gets read (strokes
+ * from before it was kept have only `pts`).
  */
-type Stroke = { id: string; seg: string; row: number; at?: number; pts: number[] };
+type Stroke = { id: string; seg: string; row: number; at?: number; pts: number[]; pen?: number[] };
 /** A stretch written by hand: its row, its text, where it is in the note, and its words on the page. */
 type Seg = {
   id: string;
@@ -162,10 +170,10 @@ export function markInkInHtml(root: HTMLElement, texts: string[]) {
 
 // ---------- Recognition ----------
 
-type Reading = { text: string; chars: { i: number; x: number; y: number; w: number; h: number }[] };
+type Reading = { text: string; chars: { i: number; x: number; w: number }[] };
 
 /** Each word's left and right on the page, from the recognizer's boxes; null when one is missing. */
-function wordBoxes(r: Reading, ox: number): { x0: number; x1: number }[] | null {
+function wordBoxes(r: Reading, ox: number, scale: number): { x0: number; x1: number }[] | null {
   const out: { x0: number; x1: number }[] = [];
   const chars = [...r.text];
   let i = 0;
@@ -179,8 +187,8 @@ function wordBoxes(r: Reading, ox: number): { x0: number; x1: number }[] | null 
     const boxes = r.chars.filter((b) => b.i >= start && b.i < i);
     if (!boxes.length) return null;
     out.push({
-      x0: ox + Math.min(...boxes.map((b) => b.x)) / READ_SCALE,
-      x1: ox + Math.max(...boxes.map((b) => b.x + b.w)) / READ_SCALE,
+      x0: ox + Math.min(...boxes.map((b) => b.x)) / scale,
+      x1: ox + Math.max(...boxes.map((b) => b.x + b.w)) / scale,
     });
   }
   return out;
@@ -196,11 +204,18 @@ let warm: Promise<unknown> | null = null;
 let warmDone = false;
 
 /**
- * The first recognition after the computer starts loads Vision's model, which takes up to half a
- * minute; do it on a real image of a word as soon as the page opens, before anyone writes. A tiny
- * blank image is refused before the model loads, so it would not warm anything.
+ * Loads the recognizer as soon as the page opens, before anyone writes. Perpetual's model loads
+ * in milliseconds. Vision's first recognition after the computer starts takes up to half a
+ * minute, and only a real image of a word warms it (a tiny blank one is refused before loading).
  */
 function warmUp(): Promise<unknown> {
+  if (!warm && ENGINE === "own") {
+    warm = invoke("ink_read_warm")
+      .catch(() => null)
+      .then(() => {
+        warmDone = true;
+      });
+  }
   if (!warm) {
     const c = document.createElement("canvas");
     c.width = 320;
@@ -345,7 +360,10 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   handBtn.title = "The page collects your letters, size and slant from what you write, to write the note in your hand later";
   handBtn.onclick = () => {
     const b = handBtn.getBoundingClientRect();
-    showMenu(b.left, b.bottom + 4, [{ label: "Forget my handwriting", danger: true, run: forgetHand }]);
+    showMenu(b.left, b.bottom + 4, [
+      { label: "Teach the page your handwriting", run: openTeach },
+      { label: "Forget my handwriting", danger: true, run: forgetHand },
+    ]);
   };
   bar.append(status, handBtn);
   const surface = document.createElement("div");
@@ -469,10 +487,11 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     for (const s of note.strokes) {
       if (s.seg !== id) continue;
       s.row += dr;
-      for (let i = 0; i < s.pts.length; i += STRIDE) {
-        s.pts[i] = Math.round(((s.pts[i] ?? 0) + dx) * 10) / 10;
-        s.pts[i + 1] = Math.round(((s.pts[i + 1] ?? 0) + dy) * 10) / 10;
-      }
+      for (const pts of s.pen ? [s.pts, s.pen] : [s.pts])
+        for (let i = 0; i < pts.length; i += STRIDE) {
+          pts[i] = Math.round(((pts[i] ?? 0) + dx) * 10) / 10;
+          pts[i + 1] = Math.round(((pts[i + 1] ?? 0) + dy) * 10) / 10;
+        }
     }
   }
 
@@ -630,7 +649,6 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     }
     running.add(seg.id);
     const strokes = note.strokes.filter((s) => s.seg === seg.id);
-    const image = renderForReading(strokes);
     const lang = host.language();
     const languages = lang === "English" ? ["en-US", "pt-BR"] : ["pt-BR", "en-US"];
     const done = () => {
@@ -640,19 +658,28 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
         recognize(seg);
       }
     };
-    if (!image) {
+    if (!strokes.length) {
       place(seg, "");
       done();
       return;
     }
     say(warmDone ? "Reading..." : LOADING);
+    const read: Promise<{ r: Reading; ox: number; scale: number } | null> =
+      ENGINE === "own"
+        ? invoke<Reading>("ink_read", { strokes: strokes.map((s) => s.pen ?? s.pts), baseline: baselineOf(seg.row), rowH: ROW_H, words: host.words() }).then((r) => ({ r, ox: 0, scale: 1 }))
+        : (() => {
+            const image = renderForReading(strokes);
+            if (!image) return Promise.resolve(null);
+            return invoke<Reading>("ink_recognize", { pngBase64: image.png, languages, words: host.words() }).then((r) => ({ r, ox: image.ox, scale: READ_SCALE }));
+          })();
     void warmUp()
-      .then(() => invoke<Reading>("ink_recognize", { pngBase64: image.png, languages, words: host.words() }))
+      .then(() => read)
       .then(
-        (r) => {
-          const clean = r.text.replace(/\s+/g, " ").trim();
+        (got) => {
+          if (!got) return;
+          const clean = got.r.text.replace(/\s+/g, " ").trim();
           if (clean || !strokes.length) place(seg, clean);
-          seg.words = clean ? wordBoxes(r, image.ox) : null;
+          seg.words = clean ? wordBoxes(got.r, got.ox, got.scale) : null;
           say(clean ? `“${clean}”` : "");
           if (clean) learnSoon(seg);
         },
@@ -762,12 +789,12 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     return near && Math.abs(mid - lastMid) < ROW_H * 0.95 ? last.row : row;
   }
 
-  function addStroke(pts: number[]) {
+  function addStroke(pts: number[], path: number[]) {
     const row = rowFor(pts);
     const seg = segFor(row);
     const [x0, x1] = spanX(pts);
     last = { seg: seg.id, row, at: Date.now(), x0, x1 };
-    note.strokes.push({ id: newId(), seg: seg.id, row, at: startedAt, pts });
+    note.strokes.push({ id: newId(), seg: seg.id, row, at: startedAt, pts, pen: path });
     visible.add(seg.id);
     persist();
     if (row + 4 >= rows) fit();
@@ -796,6 +823,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
 
   let current: number[] | null = null;
   let stab = new Stabilizer(0);
+  let path = new PenPath();
   let pen = brush();
   let startedAt = 0;
   let startStamp = 0;
@@ -816,10 +844,15 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     removeStrokes(hit);
   };
 
+  /** The pointer that is writing or erasing now. */
+  let writer: number | null = null;
   canvas.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "pen") penSeen = true;
     if (e.pointerType === "touch" && penSeen) return;
     if (e.button !== 0 && e.button !== 5) return;
+    // One pointer at a time: a palm or a nudged mouse must not join the pen's stroke.
+    if (writer !== null && writer !== e.pointerId) return;
+    writer = e.pointerId;
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     const [x, y] = toPage(e);
@@ -836,10 +869,13 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     lastMove = null;
     stab.push(x ?? 0, y ?? 0);
     current = [x ?? 0, y ?? 0, pressure(e, x ?? 0, y ?? 0), 0];
+    path = new PenPath();
+    path.add(x ?? 0, y ?? 0, current[2] ?? 0.5, 0);
     toPageSpace();
     drawStroke(ctx, current, INK, 1);
   });
   canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== writer) return;
     if (erasingNow && e.buttons) {
       const [x, y] = toPage(e);
       eraseAt(x ?? 0, y ?? 0);
@@ -850,6 +886,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     for (const ev of events.length ? events : [e]) {
       const [rx, ry] = toPage(ev);
       const p = pressure(ev, rx ?? 0, ry ?? 0);
+      path.add(rx ?? 0, ry ?? 0, p, ev.timeStamp - startStamp);
       const [x, y] = stab.push(rx ?? 0, ry ?? 0);
       const lx = current[current.length - STRIDE] ?? 0;
       const ly = current[current.length - STRIDE + 1] ?? 0;
@@ -864,7 +901,9 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     toPageSpace();
     drawStroke(ctx, current.slice(-4 * STRIDE), INK, 1);
   });
-  const end = () => {
+  const end = (e: PointerEvent) => {
+    if (e.pointerId !== writer) return;
+    writer = null;
     erasingNow = false;
     if (!current) return;
     const pts = current;
@@ -872,10 +911,11 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     const t = pts[pts.length - 1] ?? 0;
     const p = pts[pts.length - 2] ?? 0.5;
     for (const [x, y] of stab.flush()) pts.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, p, t);
-    addStroke(finishStroke(pts, pen));
+    addStroke(finishStroke(pts, pen), path.pts);
   };
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
+  canvas.addEventListener("lostpointercapture", end);
 
   const onKey = (e: KeyboardEvent) => {
     if (!el.isConnected) return;

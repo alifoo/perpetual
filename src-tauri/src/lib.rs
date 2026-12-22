@@ -1,3 +1,5 @@
+mod decode;
+mod htr;
 mod ink;
 mod sync;
 use serde::{Deserialize, Serialize};
@@ -240,6 +242,21 @@ fn ink_save(app: tauri::AppHandle, root: String, data: String) -> Result<(), Str
     fs::rename(&tmp, &file).map_err(|e| format!("Could not save the handwriting: {e}"))
 }
 
+/// One line of handwriting copied from a prompt on the ink page, with its text: what measures
+/// and trains the handwriting model on this person's hand. One JSON object a line.
+#[tauri::command]
+fn ink_sample_add(app: tauri::AppHandle, line: String) -> Result<(), String> {
+    use std::io::Write;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("ink");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("samples.jsonl"))
+        .map_err(|e| format!("Could not save the sample: {e}"))?;
+    writeln!(f, "{}", line.replace('\n', " ")).map_err(|e| format!("Could not save the sample: {e}"))
+}
+
 /// The person's handwriting, learned on the ink page: one file for every vault.
 fn hand_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("ink");
@@ -353,8 +370,11 @@ pub fn run() {
             knowledge_save,
             ai_claude,
             ink::ink_recognize,
+            htr::ink_read,
+            htr::ink_read_warm,
             ink_load,
             ink_save,
+            ink_sample_add,
             hand_load,
             hand_save,
             sync::sync_info,

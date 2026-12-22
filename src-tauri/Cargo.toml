@@ -24,6 +24,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["process", "time", "io-util"] }
+# Handwriting recognition with Perpetual's own model (htr.rs), the same on every system.
+tract-onnx = "0.23"
 
 # Handwriting recognition through Apple's Vision framework (ink.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -40,3 +42,28 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# The handwriting reader is unusably slow without optimization, so it has it in development too.
+[profile.dev]
+opt-level = 1
+
+# Dependencies build without debug symbols: the inference engine alone was several GB with them.
+[profile.dev.package."*"]
+opt-level = 0
+debug = false
+
+[profile.dev.package.tract-linalg]
+opt-level = 3
+debug = false
+
+[profile.dev.package.tract-core]
+opt-level = 3
+debug = false
+
+[profile.dev.package.tract-data]
+opt-level = 3
+debug = false
+
+[profile.dev.package.ndarray]
+opt-level = 3
+debug = false
