@@ -50,9 +50,9 @@ pnpm tauri build
 
 The installer ends up in `src-tauri/target/release/bundle`. You need Node.js 20+, pnpm, Rust and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system.
 
-## AI
+## Learning features
 
-The AI features use one of these, chosen in Settings, AI:
+The ecosystem map, link ideas and reviews are off until you turn them on in Settings, Learning. They use one of these:
 
 - **Claude Code**: install it from [claude.com/claude-code](https://claude.com/claude-code) and sign in once in a terminal (`claude`). Perpetual runs the same command, so it uses your Claude plan.
 - **A local model**: run any OpenAI-compatible server, for example `llama-server -m qwen3-4b-q4_k_m.gguf --port 8080`, and point Settings at `http://127.0.0.1:8080/v1`. Nothing leaves your computer.

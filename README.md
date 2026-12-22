@@ -1,30 +1,30 @@
 # Perpetual
 
-A desktop notebook for what you're learning. You write notes as plain Markdown files, and Perpetual reads them to show what you know, what you're close to knowing and which notes should link to each other.
+A desktop notebook for handwritten notes. You write by hand on a page beside the note, with a mouse or a pen tablet, and each line becomes text in a plain Markdown file, so what you wrote can be searched, linked and edited.
 
 It opens any folder of Markdown files and keeps everything on your computer. Runs on macOS, Windows and Linux (built with [Tauri](https://tauri.app)).
 
 Download and install: [INSTALL.md](INSTALL.md) or [tryperpetual.app](https://tryperpetual.app).
 
-## Concepts
-
-- **Vault**: the folder you open. Your notes stay there as `.md` files. The only other files Perpetual puts in it are your drawings, as `.svg` beside the note they belong to.
-- **Ecosystem**: the field a note belongs to, such as "Distributed systems" or "Music theory". The AI picks it when it reads the note.
-- **Concepts**: the topics of that field your notes cover. Each one is *mastered* (a note explains it), *writing now*, *approaching* (you know most of what it needs), *forgetting* (untouched for three weeks) or still *in the fog*.
-- **The sheet and its windows**: the open note is a sheet on a desk. Windows sit beside it: the ecosystem map, concepts you're approaching, links you could add, and corrections from a review. They float freely or stack in a column (⌘⇧L).
-
 ## Features
 
 Shortcuts are written for the Mac. On Windows and Linux, ⌘ is Ctrl, ⇧ is Shift and ⌥ is Alt.
 
+- **Handwriting** (⌘⇧H): a page beside the note, or in its place. Each line becomes text in the note as you write, underlined in blue, and the rest of the note is drawn on the page in one of three handwriting fonts. A small model made for Perpetual reads the pen's strokes on your computer, offline, in Portuguese and English. It prefers words you already use in your notes. It also reads symbols: arrows, ticks, stars, Greek letters and the signs of math (x² + 3 ≥ 12). A dot or a box at the start of a line makes a list or a task.
+- **Drawings** on the same page: boxes, arrows and sketches stay as drawings, which you can open and change again. Hold the pen still at the end of a line, arrow or shape to straighten it. A circle, an underline or an arrow drawn over text stays with its word when the text moves, and an arrow between two words is written in the note as →. If the page takes writing for a drawing, or the other way round, one click switches it.
+- **Notes as plain files**: the folder you open is your vault. Notes stay there as `.md` files, and the only other files Perpetual puts in it are your drawings, as `.svg` beside the note they belong to.
 - Markdown editing and reading, with `[[wikilinks]]`, embeds, callouts, tasks, tables and LaTeX equations (`$x^2$`, `$$...$$`). Renaming a note updates the links to it.
-- Opens canvases (JSON Canvas), bases, images, audio, video and PDF.
 - Graph of the vault, full-text search and quick open (⌘O).
-- AI that reads each note when you open or change it, through the [Claude Code](https://claude.com/claude-code) command on your computer or any local model with an OpenAI-compatible server (llama.cpp, Ollama, LM Studio). It can also be off.
-- "Review with AI" (⌘⇧R) checks a note for mistakes and asks you questions about it.
+- Opens canvases (JSON Canvas), bases, images, audio, video and PDF.
 - Sync between computers through git and a private GitHub repository (Settings, Sync).
-- Handwriting (⌘⇧H): a page beside the note, or in its place, where you write with a mouse or pen tablet. Each line becomes text in the note as you write, underlined in blue, and the rest of the note is drawn on the page in one of three handwriting fonts. A small model made for Perpetual reads the pen's strokes on your computer, offline, in Portuguese and English. It prefers words you already use in your notes. It also reads symbols: arrows, ticks, stars, Greek letters and the signs of math (x² + 3 ≥ 12). A dot or a box at the start of a line makes a list or a task.
-- Drawings on the same page: boxes, arrows and sketches stay as drawings, which you can open and change again. Hold the pen still at the end of a line, arrow or shape to straighten it. A circle, an underline or an arrow drawn over text stays with its word when the text moves, and an arrow between two words is written in the note as →. If the page takes writing for a drawing, or the other way round, one click switches it.
+
+### Learning, if you want it
+
+Off until you turn it on in Settings, Learning. An AI reads your notes to show what you know and what you're close to knowing. It runs through the [Claude Code](https://claude.com/claude-code) command on your computer or any local model with an OpenAI-compatible server (llama.cpp, Ollama, LM Studio).
+
+- **Ecosystem**: the field a note belongs to, such as "Distributed systems" or "Music theory", with a map of its concepts. Each one is *mastered* (a note explains it), *writing now*, *approaching* (you know most of what it needs), *forgetting* (untouched for three weeks) or still *in the fog*.
+- **Windows beside the note**: the map, concepts you're approaching and links you could add. They float freely or stack in a column (⌘⇧L).
+- **Review with AI** (⌘⇧R): checks a note for mistakes and asks you questions about it.
 
 ## Build from source
 

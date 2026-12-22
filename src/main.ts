@@ -12,7 +12,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { message, open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { testAi } from "./ai";
+import { aiEnabled, testAi } from "./ai";
 import { createDock } from "./dock";
 import { createEditor, type Lang } from "./editor";
 import { icon, type IconName } from "./icons";
@@ -295,6 +295,9 @@ function renderView(fresh = false) {
   const inkBtn = $("ink-toggle");
   inkBtn.hidden = tab.kind !== "markdown";
   inkBtn.classList.toggle("is-active", tab.ink !== "off");
+  const beltInk = $("belt-ink") as HTMLButtonElement;
+  beltInk.disabled = tab.kind !== "markdown";
+  beltInk.classList.toggle("is-active", tab.ink !== "off");
   const toggle = $("mode-toggle");
   toggle.hidden = !isText(tab.kind) || tab.ink !== "off";
   toggle.innerHTML = icon(tab.mode === "edit" ? "book" : "pencil");
@@ -491,14 +494,14 @@ function renderStatus() {
   const bar = $("status");
   bar.replaceChildren();
   const tab = active;
-  if (learnStatus.busy || (learnStatus.error && settings.ai.provider !== "off")) {
+  if (learnStatus.busy || (learnStatus.error && aiEnabled())) {
     const s = document.createElement("div");
     // Without Claude Code there is nothing wrong to report, only something to choose.
     const missing = !learnStatus.busy && !!learnStatus.error?.startsWith("Could not start Claude Code");
     s.className = `status-bar-item learn-status${learnStatus.busy ? "" : missing ? " is-missing" : " is-error"}`;
     s.textContent = learnStatus.busy ? `${learnStatus.busy}...` : missing ? "Set up AI" : "AI error";
     if (missing) {
-      s.title = "Claude Code isn't on this computer. Install it, choose a local model or turn AI off in Settings.";
+      s.title = "Claude Code isn't on this computer. Install it, choose a local model or turn learning off in Settings.";
       s.onclick = () => showSettings("ai");
     } else if (learnStatus.error && !learnStatus.busy) {
       const err = learnStatus.error;
@@ -532,7 +535,7 @@ function renderStatus() {
 
 // ---------- Learning: windows on the sheet, the belt, the pill, the sidebar pane ----------
 
-const dock = createDock(locate, () => settings.layout);
+const dock = createDock(locate, () => (settings.learning ? settings.layout : "free"));
 let stateCache = new Map<string, string>();
 
 /** Where a passage of the open note is on screen, in the editor or in the reading view. */
@@ -633,9 +636,27 @@ function toggleMap(on = !settings.showMap) {
   renderLearn();
 }
 
+/** The marks beside the files in the tree: what the open note's ecosystem says about each. */
+function setStates(next: typeof stateCache) {
+  const changed = next.size !== stateCache.size || [...next].some(([k, v]) => stateCache.get(k) !== v);
+  stateCache = next;
+  if (!changed) return;
+  clearTimeout(treeTimer);
+  treeTimer = window.setTimeout(() => void tree.refresh(), 300);
+}
+
 let treeTimer = 0;
 function renderLearn() {
   const tab = active;
+  for (const el of document.querySelectorAll<HTMLElement>("[data-learning]")) el.hidden = !settings.learning;
+  if (!settings.learning) {
+    $("eco-pill").hidden = true;
+    if (!$("pane-ecosystem").hidden) showPane("files");
+    setStates(new Map());
+    dock.set([]);
+    if (tab === editorOwner) editor.setMarks([]);
+    return;
+  }
   const rel = activeRel();
   const eco = currentEcosystem(rel);
   const pill = $("eco-pill");
@@ -656,13 +677,7 @@ function renderLearn() {
   review.disabled = tab.kind !== "markdown" || !tab.nav.path;
   review.classList.toggle("is-busy", !!rel && reviewing(rel));
 
-  const next = noteStates(rel);
-  const changed = next.size !== stateCache.size || [...next].some(([k, v]) => stateCache.get(k) !== v);
-  stateCache = next;
-  if (changed) {
-    clearTimeout(treeTimer);
-    treeTimer = window.setTimeout(() => void tree.refresh(), 300);
-  }
+  setStates(noteStates(rel));
 
   if (tab.kind !== "markdown" || !tab.nav.path) return;
   const text = textOf(tab);
@@ -674,7 +689,7 @@ function renderLearn() {
 function reviewNote() {
   const rel = activeRel();
   if (!rel) return;
-  if (settings.ai.provider === "off") return showSettings("ai");
+  if (!aiEnabled()) return showSettings("ai");
   void flushSave(active).then(() => {
     requestReview(rel, textOf(active));
     renderLearn();
@@ -980,6 +995,7 @@ onClick("new-tab", () => {
 makeBeltMovable(document.querySelector<HTMLElement>(".belt")!, document.querySelector<HTMLElement>(".workspace-main")!);
 onClick("belt-new", () => void newNote());
 onClick("belt-open", switcher);
+onClick("belt-ink", () => cycleInk());
 onClick("belt-map", () => toggleMap());
 onClick("belt-layout", () => toggleLayout());
 onClick("belt-graph", () => void navigate({ path: null, special: "graph" }));
@@ -1081,8 +1097,8 @@ window.addEventListener(
     else if (key === "s") run(() => flushSave(active));
     else if (key === "e") run(toggleMode);
     else if (key === "g") run(() => navigate({ path: null, special: "graph" }));
-    else if (key === "m" && e.shiftKey) run(() => toggleMap());
-    else if (key === "l" && e.shiftKey) run(() => toggleLayout());
+    else if (key === "m" && e.shiftKey) run(() => (settings.learning ? toggleMap() : showSettings("ai")));
+    else if (key === "l" && e.shiftKey) run(() => settings.learning && toggleLayout());
     else if (key === "h" && e.shiftKey) run(() => cycleInk());
     else if (key === "r" && e.shiftKey) run(reviewNote);
     else if (key === ",") run(() => showSettings());
@@ -1093,6 +1109,7 @@ window.addEventListener(
 function refreshAll() {
   applyAppearance();
   renderView();
+  learnActive();
 }
 
 // ---------- Window ----------

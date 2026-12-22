@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { aiEnabled, askJson } from "./ai";
+import { AiOffError, aiEnabled, askJson } from "./ai";
 import { settings } from "./settings";
 import { splitFrontmatter, vault, type VaultFile } from "./vault";
 
@@ -208,7 +208,7 @@ async function pump() {
     else await review(job.rel, job.text);
     learnStatus.error = null;
   } catch (e) {
-    learnStatus.error = e instanceof Error ? e.message : String(e);
+    learnStatus.error = e instanceof AiOffError ? null : e instanceof Error ? e.message : String(e);
   } finally {
     running = null;
     learnStatus.busy = null;

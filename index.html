@@ -13,7 +13,7 @@
         <div class="titlebar-left" data-tauri-drag-region>
           <div class="sidebar-tabs" data-tauri-drag-region>
             <button class="clickable-icon" data-pane="files" data-icon="folder" title="Files"></button>
-            <button class="clickable-icon" data-pane="ecosystem" data-icon="sprout" title="Ecosystem"></button>
+            <button class="clickable-icon" data-pane="ecosystem" data-learning data-icon="sprout" title="Ecosystem"></button>
             <button class="clickable-icon" data-pane="search" data-icon="search" title="Search (⌘⇧F)"></button>
           </div>
           <button id="toggle-left" class="clickable-icon" data-icon="sidebarLeft" title="Sidebar"></button>
@@ -74,11 +74,12 @@
             <button id="belt-new" class="belt-button" data-icon="newNote" title="New note (⌘N)"></button>
             <button id="belt-open" class="belt-button" data-icon="search" title="Quick open (⌘O)"></button>
             <span class="belt-sep"></span>
-            <button id="belt-map" class="belt-button" data-icon="tree" title="Ecosystem map (⌘⇧M)"></button>
-            <button id="belt-layout" class="belt-button" data-icon="layoutStack" title="Window layout (⌘⇧L)"></button>
+            <button id="belt-ink" class="belt-button" data-icon="ink" title="Handwriting (⌘⇧H)"></button>
+            <button id="belt-map" data-learning class="belt-button" data-icon="tree" title="Ecosystem map (⌘⇧M)"></button>
+            <button id="belt-layout" data-learning class="belt-button" data-icon="layoutStack" title="Window layout (⌘⇧L)"></button>
             <button id="belt-graph" class="belt-button" data-icon="graph" title="Graph (⌘G)"></button>
-            <span class="belt-sep"></span>
-            <button id="belt-review" class="belt-button" data-icon="sparkles" title="Review with AI (⌘⇧R)"></button>
+            <span class="belt-sep" data-learning></span>
+            <button id="belt-review" data-learning class="belt-button" data-icon="sparkles" title="Review with AI (⌘⇧R)"></button>
           </nav>
           <div id="status" class="status-bar"></div>
         </div>

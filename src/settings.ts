@@ -34,6 +34,8 @@ export type Settings = {
   showMap: boolean;
   /** How the note's windows are laid out: floating over the sheet, or stacked in a column beside it. */
   layout: "free" | "stack";
+  /** The learning features: the ecosystem map, concepts, link ideas and reviews. All of them use the AI. */
+  learning: boolean;
   ai: AiSettings;
   sync: SyncSettings;
 };
@@ -66,6 +68,7 @@ const DEFAULTS: Settings = {
   root: null,
   showMap: true,
   layout: "free",
+  learning: false,
   ai: AI_DEFAULTS,
   sync: SYNC_DEFAULTS,
 };
@@ -89,6 +92,7 @@ export function applyAppearance() {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => settings.theme === "system" && applyAppearance());
 
 const SHORTCUTS: [string, string][] = [
+  ["⌘⇧H", "Write by hand: beside the note, in its place, or not at all"],
   ["⌘O", "Quick open"],
   ["⌘N", "New note"],
   ["⌘T", "New tab"],
@@ -96,13 +100,16 @@ const SHORTCUTS: [string, string][] = [
   ["⌘E", "Switch between reading and editing"],
   ["⌘S", "Save now (the app also saves by itself)"],
   ["⌘G", "Open the graph"],
-  ["⌘⇧M", "Show or hide the ecosystem map"],
-  ["⌘⇧R", "Review the note with AI"],
   ["⌘⇧F", "Search all notes"],
   ["⌘⇧O", "Open a folder as a vault"],
   ["⌘⌥←  ⌘⌥→", "Back and forward"],
   ["⌃Tab", "Next tab"],
   ["⌘,", "Settings"],
+];
+const LEARNING_SHORTCUTS: [string, string][] = [
+  ["⌘⇧M", "Show or hide the ecosystem map"],
+  ["⌘⇧L", "Stack the note's windows, or let them float"],
+  ["⌘⇧R", "Review the note with AI"],
 ];
 
 const CLAUDE_MODELS: [string, string][] = [
@@ -134,7 +141,7 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
           <div class="vertical-tab-header-group-title">Options</div>
           <div class="vertical-tab-nav-item" data-s="editor">Editor</div>
           <div class="vertical-tab-nav-item" data-s="appearance">Appearance</div>
-          <div class="vertical-tab-nav-item" data-s="ai">AI</div>
+          <div class="vertical-tab-nav-item" data-s="ai">Learning</div>
           <div class="vertical-tab-nav-item" data-s="sync">Sync</div>
           <div class="vertical-tab-nav-item" data-s="shortcuts">Shortcuts</div>
           <div class="vertical-tab-nav-item" data-s="about">About</div>
@@ -237,6 +244,8 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
             (v) => (settings.defaultMode = v as Settings["defaultMode"]),
           ),
         ),
+      );
+      if (settings.learning) content.append(
         item(
           "Window layout",
           keys("Free: the windows float over the note. Auto stack: they stack in a column beside it (⌘⇧L)."),
@@ -285,8 +294,20 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       };
       content.append(item("Font size", "For the text of notes, when reading and editing.", slider));
     } else if (section === "ai") {
-      title.textContent = "AI";
+      title.textContent = "Learning";
       const ai = settings.ai;
+      content.append(
+        item(
+          "Learning features",
+          "A map of what you know in each field, ideas for links between notes, and reviews. For this, an AI you choose reads your notes.",
+          toggle(settings.learning, (v) => {
+            settings.learning = v;
+            if (v && ai.provider === "off") ai.provider = "claude";
+            queueMicrotask(() => show("ai"));
+          }),
+        ),
+      );
+      if (!settings.learning) return;
       content.append(
         item(
           "Provider",
@@ -295,7 +316,6 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
             [
               ["claude", "Claude Code (this computer)"],
               ["local", "Local model"],
-              ["off", "Off"],
             ],
             ai.provider,
             (v) => {
@@ -419,7 +439,7 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       );
     } else if (section === "shortcuts") {
       title.textContent = "Shortcuts";
-      for (const [mac, what] of SHORTCUTS) {
+      for (const [mac, what] of settings.learning ? [...SHORTCUTS, ...LEARNING_SHORTCUTS] : SHORTCUTS) {
         const key = keys(mac);
         const k = document.createElement("kbd");
         k.textContent = key;

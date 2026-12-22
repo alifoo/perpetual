@@ -57,7 +57,10 @@ export function makeBeltMovable(belt: HTMLElement, area: HTMLElement): void {
     place();
   });
 
-  new ResizeObserver(place).observe(area);
+  // Also when the belt itself changes size: some of its buttons can be turned off.
+  const sizes = new ResizeObserver(place);
+  sizes.observe(area);
+  sizes.observe(belt);
   place();
 }
 

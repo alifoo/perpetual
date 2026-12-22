@@ -4,7 +4,7 @@ import { settings } from "./settings";
 /**
  * One door to a language model. Every call asks for JSON that matches a schema, so the
  * callers never parse free text. Two providers today:
- * - "claude": the Claude Code CLI on this Mac (Rust command `ai_claude`), no tools, no session;
+ * - "claude": the Claude Code CLI on this computer (Rust command `ai_claude`), no tools, no session;
  * - "local": any OpenAI-compatible server (llama-server, Ollama, LM Studio) at `settings.ai.localUrl`.
  */
 
@@ -20,15 +20,16 @@ export type AiTask = {
 
 export class AiOffError extends Error {
   constructor() {
-    super("AI is off. Turn it on in Settings, AI.");
+    super("AI is off. Turn it on in Settings, Learning.");
   }
 }
 
-export const aiEnabled = () => settings.ai.provider !== "off";
+/** Whether an AI may read notes: the learning features are on and have a provider. */
+export const aiEnabled = () => settings.learning && settings.ai.provider !== "off";
 
 export async function askJson<T>(task: AiTask): Promise<T> {
   const ai = settings.ai;
-  if (ai.provider === "off") throw new AiOffError();
+  if (!aiEnabled()) throw new AiOffError();
   if (ai.provider === "claude") {
     return invoke<T>("ai_claude", {
       req: {
