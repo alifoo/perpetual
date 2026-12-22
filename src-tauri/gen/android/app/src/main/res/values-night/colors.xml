@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Behind the system's bars and while the app opens: the chrome-flat color of styles.css. -->
+    <color name="chrome">#FF2E3033</color>
+</resources>
