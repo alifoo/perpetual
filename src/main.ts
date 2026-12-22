@@ -9,7 +9,6 @@ import type { EditorState } from "@codemirror/state";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, message, open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -1218,18 +1217,19 @@ document.addEventListener("visibilitychange", () => document.hidden && void save
 
 if (isMobile) longPressMenus(".tree-item");
 
-/** Android's back: closes what is open over the note, then goes to the note before, then leaves. */
-if (isMobile)
-  void onBackButtonPress(async () => {
-    if (document.querySelector(".menu, .modal-container, .ink-brush-panel, .ink-teach-shade"))
-      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    else if (narrow.matches && filesShown()) setLeft(false);
-    else if (active.back.length) await goHistory("back");
-    else {
-      await saveEverything();
-      await exit();
-    }
-  });
+/**
+ * Android's back, called by MainActivity: closes what is open over the note, then goes to the note
+ * before. False when nothing is left to go back to, and Android puts the app away.
+ */
+function goBack(): boolean {
+  if (document.querySelector(".menu, .modal-container, .ink-brush-panel, .ink-teach-shade"))
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  else if (narrow.matches && filesShown()) setLeft(false);
+  else if (active.back.length) void goHistory("back");
+  else return false;
+  return true;
+}
+if (isMobile) Object.assign(window, { perpetualBack: goBack });
 
 /** Reads the vault from disk again and reloads the open note when it changed elsewhere. */
 async function reloadFromDisk() {

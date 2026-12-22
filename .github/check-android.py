@@ -76,6 +76,10 @@ def find(name, exact=False):
     return next((bounds for n, bounds in screen() if (n == name if exact else n.startswith(name))), None)
 
 
+def in_front():
+    return APP in shell("dumpsys window | grep mCurrentFocus")
+
+
 def in_files(name):
     """The note in the list of files, and not its tab or its title."""
     names = screen()
@@ -155,6 +159,7 @@ def main(apk, newer):
             shell("input keyevent 4")
             time.sleep(1)
             check(not find("Rename"), "back closes the menu")
+            check(in_front(), "back with the menu open stays in the app")
 
     # A second note, deleted.
     tap("New note")
@@ -193,12 +198,14 @@ def main(apk, newer):
     wait_for("the app to open again on the page", lambda: find("Handwriting page"), 60)
     time.sleep(2)
     picture("8-again")
+    running = shell(f"pidof {APP}")
     for _ in range(6):
-        if APP not in shell("dumpsys window | grep mCurrentFocus"):
+        if not in_front():
             break
         shell("input keyevent 4")
         time.sleep(1.5)
-    check(APP not in shell("dumpsys window | grep mCurrentFocus"), "back leaves the app")
+    check(not in_front(), "back leaves the app")
+    check(bool(running) and shell(f"pidof {APP}") == running, "the app back left is still running")
     updates(apk, newer)
 
 
