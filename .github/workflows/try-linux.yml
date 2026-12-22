@@ -1,0 +1,39 @@
+name: Try Linux
+on:
+  push:
+    branches: [release-0.2.0]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 51087598866 -n perpetual-linux -D files
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -y -q xvfb imagemagick $(find files -name '*.deb' | sed 's|^|./|')
+          mkdir -p Notes shots; printf '# Welcome\n\nHello.\n' > Notes/Welcome.md
+          try() {
+            name=$1; shift
+            echo "== $name"
+            env "$@" xvfb-run -a -s "-screen 0 1280x860x24" bash -c '
+              perpetual "$PWD/Notes/Welcome.md" > '$name'.log 2>&1 & pid=$!
+              for i in $(seq 1 30); do
+                sleep 2; import -window root shots/'$name'.png; n=$(identify -format %k shots/'$name'.png)
+                [ "$n" -gt 200 ] && { echo "drawn after $((i*2)) s, $n colors"; break; }
+              done
+              echo "colors: $n"; kill -0 $pid && echo alive; kill $pid' || true
+            head -20 $name.log
+          }
+          try plain A=1
+          try nodmabuf WEBKIT_DISABLE_DMABUF_RENDERER=1
+          try nocompositing WEBKIT_DISABLE_COMPOSITING_MODE=1
+          dpkg -l | grep -E 'libwebkit2gtk-4.1-0|libjavascriptcoregtk-4.1-0'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots/*.png
