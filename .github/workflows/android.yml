@@ -48,14 +48,27 @@ jobs:
           fi
           pnpm tauri android build --apk --target ${{ matrix.target }}
           find src-tauri/gen/android/app/build/outputs -name '*.apk' | xargs ls -l
-      # A key made for this run: good for a test on a device, not for a version people keep.
+      # Android only installs a new version over the old one when both have the same key. Without the
+      # secret (a fork) the key is made for this run, which is enough to try the app.
       - name: Sign
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           apk=$(find src-tauri/gen/android/app/build/outputs -name '*.apk' | head -1)
-          keytool -genkeypair -keystore run.jks -storepass android -keypass android -alias run -keyalg RSA -keysize 2048 -validity 365 -dname CN=Perpetual
+          keys=$RUNNER_TEMP/keys.p12
+          if [ -n "$KEYSTORE" ]; then
+            base64 -d <<< "$KEYSTORE" > "$keys"
+          else
+            PASSWORD=android
+            keytool -genkeypair -storetype PKCS12 -keystore "$keys" -storepass android -alias perpetual -keyalg RSA -keysize 2048 -validity 365 -dname CN=Perpetual
+          fi
+          export PASSWORD
           "$tools/zipalign" -P 16 -f 4 "$apk" aligned.apk
-          "$tools/apksigner" sign --ks run.jks --ks-pass pass:android --out perpetual-${{ matrix.abi }}.apk aligned.apk
+          "$tools/apksigner" sign --ks "$keys" --ks-key-alias perpetual --ks-pass env:PASSWORD --out perpetual-${{ matrix.abi }}.apk aligned.apk
+          rm "$keys"
+          "$tools/apksigner" verify --print-certs perpetual-${{ matrix.abi }}.apk | grep SHA-256
           "$tools/aapt" dump badging perpetual-${{ matrix.abi }}.apk | grep -E "^package|sdkVersion|targetSdk|native-code"
           ls -l perpetual-*.apk
       - uses: actions/upload-artifact@v4
