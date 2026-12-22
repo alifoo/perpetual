@@ -1591,8 +1591,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
         const press = read[Math.floor((i / felt.length) * (read.length / STRIDE)) * STRIDE + 2] ?? 0.5;
         finer.add((fx - b.left) / scale, (fy - b.top) / scale, press, ms);
       });
-      // The stroke on the page holds this same list.
-      read.splice(0, read.length, ...finer.pts);
+      // The screen's own pixels still show in it. The stroke on the page holds this same list.
+      read.splice(0, read.length, ...unstep(finer.pts, 1 / devicePixelRatio / scale));
     });
   };
   canvas.addEventListener("pointerup", end);

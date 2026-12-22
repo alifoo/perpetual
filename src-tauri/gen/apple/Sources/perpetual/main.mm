@@ -65,7 +65,6 @@ static __weak UIView *page;
   for (UITouch *touch in touches) {
     NSArray *stroke = [going objectForKey:touch];
     if (stroke) [ended addObject:stroke];
-    NSLog(@"touches: a stroke of %lu points, on %@", (unsigned long)stroke.count / 3, self.view.class);
     [going removeObjectForKey:touch];
   }
   while (ended.count > KEPT) [ended removeObjectAtIndex:0];
@@ -79,7 +78,6 @@ static __weak UIView *page;
 
 - (void)reset {
   [super reset];
-  if (going.count) NSLog(@"touches: stopped with %lu going on", (unsigned long)going.count);
   [going removeAllObjects];
 }
 
