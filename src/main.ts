@@ -9,6 +9,7 @@ import type { EditorState } from "@codemirror/state";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { message, open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -1173,6 +1174,19 @@ async function saveEverything() {
 getCurrentWindow().onCloseRequested(saveEverything);
 // Leaving the app for another also saves: from there it can be quit without a word.
 document.addEventListener("visibilitychange", () => document.hidden && void saveEverything());
+
+/** Android's back: closes what is open over the note, then goes to the note before, then leaves. */
+if (isMobile)
+  void onBackButtonPress(async () => {
+    if (document.querySelector(".menu, .modal-container, .ink-brush-panel, .ink-teach-shade"))
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    else if (narrow.matches && settings.leftOpen) setLeft(false);
+    else if (active.back.length) await goHistory("back");
+    else {
+      await saveEverything();
+      await exit();
+    }
+  });
 
 /** Reads the vault from disk again and reloads the open note when it changed elsewhere. */
 async function reloadFromDisk() {
