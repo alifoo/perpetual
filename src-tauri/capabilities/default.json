@@ -19,5 +19,10 @@
     "dialog:allow-save",
     "dialog:allow-ask",
     "dialog:allow-message"
+  ],
+  "platforms": [
+    "macOS",
+    "windows",
+    "linux"
   ]
 }

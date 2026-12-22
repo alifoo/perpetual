@@ -83,6 +83,18 @@ fn rename_path(from: String, to: String) -> Result<(), String> {
     fs::rename(&from, &to).map_err(|e| format!("Could not rename {from}: {e}"))
 }
 
+/// The folder of the notes on a tablet or phone, which has no folder to choose: the app's own.
+/// On a computer the person chooses it, so there is none.
+#[tauri::command]
+fn notes_home(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    if cfg!(desktop) {
+        return Ok(None);
+    }
+    let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("Notes");
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    Ok(Some(dir.to_string_lossy().into_owned()))
+}
+
 #[tauri::command]
 fn exists(path: String) -> bool {
     Path::new(&path).exists()
@@ -379,6 +391,7 @@ pub fn run() {
                 app.manage(update::Waiting::default());
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             }
+            #[cfg(desktop)]
             if let Some(file) = std::env::args().find_map(|a| a.strip_prefix("--read=").map(PathBuf::from)) {
                 let read = htr::read_rows(app.handle(), &file);
                 if let Err(e) = &read {
@@ -400,6 +413,7 @@ pub fn run() {
             scan_vault,
             vault_root,
             initial_file,
+            notes_home,
             take_opened_files,
             knowledge_load,
             knowledge_save,

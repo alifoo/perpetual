@@ -41,13 +41,37 @@ pub struct CharBox {
     w: f64,
 }
 
+/// A file of the app: the model, a word list. On a computer they are in the folder it is installed
+/// in. An Android app has no such folder, only its package, so there they are part of the program.
+#[cfg(not(target_os = "android"))]
+fn shipped(dir: &Path, name: &str) -> std::io::Result<Vec<u8>> {
+    std::fs::read(dir.join(name))
+}
+
+#[cfg(target_os = "android")]
+fn shipped(_dir: &Path, name: &str) -> std::io::Result<&'static [u8]> {
+    macro_rules! files {
+        ($($file:literal),*) => { [$(($file, include_bytes!(concat!("../resources/", $file)) as &[u8])),*] };
+    }
+    files!("htr.onnx", "words-pt.txt", "words-en.txt", "words-names.txt", "pairs-pt.txt", "pairs-en.txt")
+        .into_iter()
+        .find(|(file, _)| *file == name)
+        .map(|(_, bytes)| bytes)
+        .ok_or_else(|| std::io::ErrorKind::NotFound.into())
+}
+
+fn shipped_text(dir: &Path, name: &str) -> String {
+    shipped(dir, name).ok().and_then(|b| String::from_utf8(b.to_vec()).ok()).unwrap_or_default()
+}
+
 static MODEL: OnceLock<Mutex<Option<InferenceModel>>> = OnceLock::new();
 
-fn model(path: &Path) -> Result<InferenceModel, String> {
+fn model(dir: &Path) -> Result<InferenceModel, String> {
     let cell = MODEL.get_or_init(|| Mutex::new(None));
     let mut slot = cell.lock().map_err(|e| e.to_string())?;
     if slot.is_none() {
-        let m = tract_onnx::onnx().model_for_path(path).map_err(|e| format!("loading the handwriting model: {e}"))?;
+        let file = shipped(dir, MODEL_FILE).map_err(|e| format!("opening the handwriting model: {e}"))?;
+        let m = tract_onnx::onnx().model_for_read(&mut &file[..]).map_err(|e| format!("loading the handwriting model: {e}"))?;
         *slot = Some(m);
     }
     Ok(slot.as_ref().map(Clone::clone).unwrap_or_default())
@@ -124,9 +148,9 @@ fn resample(pts: &[(f64, f64)]) -> Vec<(f32, f32)> {
 }
 
 /// Log-probabilities per frame and character, `[frames][1 + CHARSET]`.
-fn run(model_path: &Path, feats: &[[f32; 4]]) -> Result<Vec<Vec<f32>>, String> {
+fn run(dir: &Path, feats: &[[f32; 4]]) -> Result<Vec<Vec<f32>>, String> {
     let t = feats.len();
-    let plan = model(model_path)?
+    let plan = model(dir)?
         .with_input_fact(0, f32::fact([1, t, 4]).into())
         .and_then(|m| m.into_optimized())
         .and_then(|m| m.into_runnable())
@@ -146,7 +170,7 @@ static LANGUAGE: OnceLock<Language> = OnceLock::new();
 /// The word lists of `ml/words.py`, next to the model. Without them rows are read letter by letter.
 fn language(dir: &Path) -> &'static Language {
     LANGUAGE.get_or_init(|| {
-        let file = |name: String| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        let file = |name: String| shipped_text(dir, &name);
         Language::new(&["pt", "en"].map(|l| List::parse(&file(format!("words-{l}.txt")), &file(format!("pairs-{l}.txt")))))
     })
 }
@@ -166,7 +190,7 @@ fn learn(names: &[String], words: &[String], language: &Language) -> (Words, Spe
 
 /// Names and terms neither language has (`ml/words.py`).
 fn names_and_terms(dir: &Path) -> Vec<String> {
-    std::fs::read_to_string(dir.join(NAMES_FILE)).unwrap_or_default().lines().map(str::to_string).collect()
+    shipped_text(dir, NAMES_FILE).lines().map(str::to_string).collect()
 }
 
 /// The words inside names of notes ("Física quântica" gives two), and those of `words` that
@@ -191,7 +215,7 @@ pub fn read(dir: &Path, strokes: &[Vec<f64>], baseline: f64, row_h: f64) -> Resu
     if feats.len() < 4 {
         return Ok(Reading::default());
     }
-    let lp = run(&dir.join(MODEL_FILE), &feats)?;
+    let lp = run(dir, &feats)?;
     let chars: Vec<char> = CHARSET.chars().collect();
     let own = own(dir);
     let mut decoded = decode(&lp, &chars, language(dir), &own.0, &Tuning::default());
@@ -268,7 +292,7 @@ pub async fn ink_read_warm(app: tauri::AppHandle) -> Result<(), String> {
     let dir = resources(&app)?;
     tokio::task::spawn_blocking(move || {
         language(&dir);
-        model(&dir.join(MODEL_FILE)).map(|_| ())
+        model(&dir).map(|_| ())
     })
     .await
     .map_err(|e| e.to_string())?
