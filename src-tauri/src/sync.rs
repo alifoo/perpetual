@@ -39,8 +39,25 @@ pub struct SyncResult {
     conflicts: Vec<String>,
 }
 
+#[cfg(windows)]
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// A command that runs unseen: on Windows each one would open a console window over the app.
+fn command(name: &str) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(name);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
+
 fn git(root: &Path, args: &[&str]) -> Result<Output, String> {
-    Command::new("git")
+    command("git")
+        // The notes stay byte for byte: git for Windows changes line endings by default.
+        .args(["-c", "core.autocrlf=false"])
         .args(args)
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -67,11 +84,11 @@ fn ok(root: &Path, args: &[&str]) -> bool {
 }
 
 fn gh_ready() -> bool {
-    Command::new("gh").args(["auth", "status"]).output().map(|o| o.status.success()).unwrap_or(false)
+    command("gh").args(["auth", "status"]).output().map(|o| o.status.success()).unwrap_or(false)
 }
 
 fn info(root: &Path) -> SyncInfo {
-    let git_ok = Command::new("git").arg("--version").output().map(|o| o.status.success()).unwrap_or(false);
+    let git_ok = command("git").arg("--version").output().map(|o| o.status.success()).unwrap_or(false);
     let repo = git_ok && run(root, &["rev-parse", "--show-toplevel"]).map(|top| Path::new(&top) == root).unwrap_or(false);
     let remote = if repo { run(root, &["remote", "get-url", "origin"]).ok() } else { None };
     let branch = if repo { run(root, &["symbolic-ref", "--short", "HEAD"]).ok() } else { None };
@@ -206,7 +223,7 @@ pub async fn sync_now(root: String, remote: String, message: String, stamp: Stri
 #[tauri::command]
 pub async fn sync_create_github(name: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        let out = Command::new("gh")
+        let out = command("gh")
             .args(["repo", "create", &name, "--private", "--description", "Notes synced by Perpetual"])
             .output()
             .map_err(|e| format!("Could not run gh: {e}"))?;
@@ -248,6 +265,9 @@ mod tests {
         assert!(r.committed && r.pushed);
 
         // An empty folder on another computer receives the whole vault.
+        // Its git changes line endings, as git for Windows does: the notes must not change.
+        run(&b, &["init", "-q", "-b", "main"]).unwrap();
+        run(&b, &["config", "core.autocrlf", "true"]).unwrap();
         let r = sync(&b, &url, "from b", "t2").unwrap();
         assert_eq!(fs::read_to_string(b.join("Notes/Raft.md")).unwrap(), "raft\n");
         assert!(r.received >= 2, "received {}", r.received);

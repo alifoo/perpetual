@@ -314,7 +314,10 @@ async fn ai_claude(app: tauri::AppHandle, req: ClaudeRequest) -> Result<serde_js
     let cwd = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("ai");
     fs::create_dir_all(&cwd).map_err(|e| e.to_string())?;
     let bin = claude_bin(req.cli);
-    let mut child = tokio::process::Command::new(&bin)
+    let mut command = tokio::process::Command::new(&bin);
+    #[cfg(windows)]
+    command.creation_flags(sync::CREATE_NO_WINDOW);
+    let mut child = command
         .args(["-p", "--output-format", "json", "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"])
         .args(["--model", &req.model, "--system-prompt", &req.system, "--json-schema", &req.schema])
         .current_dir(&cwd)
