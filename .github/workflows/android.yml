@@ -31,6 +31,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
+          cache-dependency-path: src-tauri/gen/android/**/*.gradle*
       - uses: actions/cache@v4
         with:
           path: |
@@ -42,10 +44,6 @@ jobs:
       - name: Build
         run: |
           export NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          if [ ! -d src-tauri/gen/android ]; then
-            pnpm tauri android init --ci
-            tar czf android-project.tgz -C src-tauri/gen android
-          fi
           pnpm tauri android build --apk --target ${{ matrix.target }}
           find src-tauri/gen/android/app/build/outputs -name '*.apk' | xargs ls -l
       # Android only installs a new version over the old one when both have the same key. Without the
@@ -76,9 +74,7 @@ jobs:
         with:
           name: android-${{ matrix.abi }}
           if-no-files-found: error
-          path: |
-            perpetual-*.apk
-            android-project.tgz
+          path: perpetual-*.apk
 
   tablet:
     needs: apk
