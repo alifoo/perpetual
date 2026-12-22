@@ -491,7 +491,7 @@ function renderStatus() {
   const bar = $("status");
   bar.replaceChildren();
   const tab = active;
-  if (learnStatus.busy || learnStatus.error) {
+  if (learnStatus.busy || (learnStatus.error && settings.ai.provider !== "off")) {
     const s = document.createElement("div");
     // Without Claude Code there is nothing wrong to report, only something to choose.
     const missing = !learnStatus.busy && !!learnStatus.error?.startsWith("Could not start Claude Code");

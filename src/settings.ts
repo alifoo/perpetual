@@ -290,7 +290,7 @@ export function openSettings(onChange: () => void, actions: SettingsActions, sta
       content.append(
         item(
           "Provider",
-          "Claude Code runs the claude command installed on this Mac. A local model runs on an OpenAI-compatible server, such as llama-server or Ollama.",
+          "Claude Code runs the claude command installed on this computer. A local model runs on an OpenAI-compatible server, such as llama-server or Ollama.",
           dropdown(
             [
               ["claude", "Claude Code (this computer)"],

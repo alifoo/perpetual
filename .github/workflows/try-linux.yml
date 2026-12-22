@@ -19,7 +19,7 @@ jobs:
           try() {
             name=$1; shift
             echo "== $name"
-            env "$@" dbus-run-session -- xvfb-run -a -s "-screen 0 1280x860x24" bash -c '
+            env "$@" xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- bash -c '
               perpetual "$PWD/Notes/Welcome.md" > '$name'.log 2>&1 & pid=$!
               for i in $(seq 1 30); do
                 sleep 1; import -window root shots/'$name'.png; n=$(identify -format %k shots/'$name'.png)
