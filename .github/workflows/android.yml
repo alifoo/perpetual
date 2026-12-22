@@ -1,7 +1,9 @@
 # Makes the app for Android tablets, installs it on an emulator and uses it with a finger and a pen.
+# Build runs it too, so a release has the tablet's app.
 name: Android
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [android]
@@ -70,6 +72,8 @@ jobs:
           keys=$RUNNER_TEMP/keys.p12
           if [ -n "$KEYSTORE" ]; then
             base64 -d <<< "$KEYSTORE" > "$keys"
+          elif [ "$GITHUB_REF_TYPE" = tag ] && [ ${{ matrix.abi }} = arm64 ]; then
+            echo "a release needs the signing key"; exit 1
           else
             PASSWORD=android
             keytool -genkeypair -storetype PKCS12 -keystore "$keys" -storepass android -alias perpetual -keyalg RSA -keysize 2048 -validity 365 -dname CN=Perpetual

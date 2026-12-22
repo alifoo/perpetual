@@ -41,7 +41,7 @@ chmod +x Perpetual_0.2.1_amd64.AppImage
 2. Android asks before it installs an app from outside the Play Store. Open the settings it offers, allow your browser and go back.
 3. Open Perpetual, tap New note and write. Until the app sees a pen, your finger writes and two fingers scroll. After that the pen writes and a finger scrolls. The hand in the page's bar changes this.
 
-It needs a 64-bit tablet and was tested on Android 14 and 16. This first version has no sync and no learning features. Uninstalling the app deletes its notes, unless you choose to keep its data when Android asks.
+It needs a 64-bit tablet. It was tested on emulated tablets with Android 14 and 16. This first version has no sync and no learning features. Uninstalling the app deletes its notes, unless you choose to keep its data when Android asks.
 
 ## Updating
 

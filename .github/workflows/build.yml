@@ -160,9 +160,13 @@ jobs:
           path: update*.png
           if-no-files-found: ignore
 
+  android:
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, installer, update]
+    needs: [test, installer, update, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -173,18 +177,24 @@ jobs:
           pattern: perpetual-*
           path: files
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-arm64
+          path: tablet
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir out
           find files -type f \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' \) -exec cp {} out/ \;
+          cp tablet/perpetual-arm64.apk "out/Perpetual_${GITHUB_REF_NAME#v}_android.apk"
           (cd out && sha256sum * > ../SHA256SUMS.txt) && mv SHA256SUMS.txt out/
-          [ "$(ls out | wc -l)" -eq 6 ]
+          [ "$(ls out | wc -l)" -eq 7 ]
           # What installed apps look for: the same Windows and Linux files, the Mac app without its
           # disk image, and latest.json with the signature of each.
           mkdir signed
           find files -type f \( -name '*.app.tar.gz' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.sig' \) -exec cp {} signed/ \;
+          cp out/*_android.apk signed/
           python3 .github/latest-json.py "${GITHUB_REF_NAME#v}" signed "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" --all > out/latest.json
           cp signed/*.app.tar.gz out/
           # Every signature has to match the key in the app, or no installed app would take the update.
@@ -194,5 +204,5 @@ jobs:
             base64 -d "$sig" > check.minisig
             minisign -Vm "${sig%.sig}" -p key.pub -x check.minisig
           done
-          [ "$(ls out | wc -l)" -eq 9 ]
+          [ "$(ls out | wc -l)" -eq 10 ]
           gh release create "$GITHUB_REF_NAME" out/* --draft --title "Perpetual ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md
