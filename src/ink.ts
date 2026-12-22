@@ -188,7 +188,12 @@ export function inkMarksFor(rel: string, state: EditorState): TransactionSpec | 
 }
 
 /** The handwritten stretches still as written, for underlining the reading view. */
-export const inkTexts = (rel: string) => (store.notes[rel]?.segs ?? []).filter((s) => !s.detached && s.on === undefined && s.text.length >= 2).map((s) => s.text);
+export const inkTexts = (rel: string) =>
+  (store.notes[rel]?.segs ?? [])
+    .filter((s) => !s.detached && s.on === undefined)
+    // The reading view shows a list's mark as a bullet, outside the text.
+    .map((s) => s.text.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/, ""))
+    .filter((t) => t.length >= 2);
 
 /** Underlines the handwritten stretches in rendered HTML (reading view). */
 export function markInkInHtml(root: HTMLElement, texts: string[]) {
