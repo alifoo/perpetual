@@ -241,6 +241,10 @@ function wordBoxes(r: Reading, ox: number, scale: number): { x0: number; x1: num
 
 /** Open ink pages, to write a note again on them when it changes. */
 const pages = new Set<() => void>();
+
+/** How many times bigger than the screen the page is, the same for every note until the app closes. */
+let zoom = 1;
+const MAX_ZOOM = 4;
 export function inkNoteChanged() {
   for (const redo of pages) redo();
 }
@@ -512,6 +516,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
 
   /** CSS pixels per page unit. */
   let k = 1;
+  /** With zoom, how much of the page is off the screen to the left, in screen pixels. */
+  let panX = 0;
   let rows = 12;
   let layout: Layout | null = null;
   /** Segments whose strokes are on the page: written and still in the note, or still being read. */
@@ -650,8 +656,14 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
    * scrolls); the page's full height is the height of the surface behind it.
    */
   function fit() {
-    const w = surface.clientWidth;
-    if (!w) return;
+    const seen = el.clientWidth;
+    if (!seen) return;
+    const w = seen * zoom;
+    panX = Math.min(Math.max(0, panX), w - seen);
+    surface.style.width = `${w}px`;
+    surface.style.marginLeft = `${-panX}px`;
+    canvas.style.width = `${seen}px`;
+    canvas.style.marginLeft = `${panX}px`;
     k = w / PAGE_W;
     const lastStroke = Math.max(0, ...note.strokes.map((s) => s.row), ...[...shown.values()].map((d) => d.row + d.rows - 1));
     const view = window.innerHeight;
@@ -661,7 +673,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     const ch = Math.min(h, view);
     canvas.style.height = `${ch}px`;
     const dpr = window.devicePixelRatio || 1;
-    const bw = Math.round(w * dpr);
+    const bw = Math.round(seen * dpr);
     const bh = Math.round(ch * dpr);
     if (canvas.width !== bw || canvas.height !== bh) {
       canvas.width = bw;
@@ -673,8 +685,23 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   const viewTop = () => (canvas.getBoundingClientRect().top - surface.getBoundingClientRect().top) / k;
   const toPageSpace = () => {
     const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(k * dpr, 0, 0, k * dpr, 0, -viewTop() * k * dpr);
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, -panX * dpr, -viewTop() * k * dpr);
   };
+
+  /** Two fingers on the page: `by` times bigger around a point of the screen, and moved with them. */
+  function movePage(dx: number, dy: number, by: number, x: number, y: number) {
+    const view = el.closest(".view-content");
+    const old = zoom;
+    zoom = Math.min(MAX_ZOOM, Math.max(1, zoom * by));
+    const grew = zoom / old;
+    const at = x - el.getBoundingClientRect().left;
+    const down = y - surface.getBoundingClientRect().top;
+    panX = (panX + at) * grew - at - dx;
+    fit();
+    if (grew !== 1 && layout) equations.show(equationsOf(layout.items, currentPen()), k);
+    view?.scrollBy(0, down * (grew - 1) - dy);
+    redraw();
+  }
 
   function redraw() {
     const dpr = window.devicePixelRatio || 1;
@@ -1453,6 +1480,11 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       clearTimeout(held.timer);
       redraw();
     },
+    move: movePage,
+    moved() {
+      // Almost the whole page is the whole page.
+      if (zoom < 1.08) movePage(0, 0, 1 / zoom, 0, 0);
+    },
     changed: syncBar,
   });
   fingerBtn.onclick = fingers.toggle;
@@ -1561,12 +1593,12 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   // A change of width lays the page out again; the height follows the writing.
   let seenW = 0;
   const ro = new ResizeObserver(() => {
-    const w = surface.clientWidth;
+    const w = el.clientWidth;
     if (Math.abs(w - seenW) < 1) return;
     seenW = w;
     schedule();
   });
-  ro.observe(surface);
+  ro.observe(el);
   schedule();
   // Stretches left unread (the app closed, or reading failed) are read again when the page opens.
   for (const seg of note.segs) if (!seg.text && !seg.detached && note.strokes.some((st) => st.seg === seg.id)) soon(seg);
