@@ -836,7 +836,7 @@ select.dropdown {
 .ink-tool:hover { background: rgb(0 0 0 / 0.05); }
 .ink-tool.is-on { background: #e8f1fd; border-color: #b9d3f4; color: #1f62c4; }
 .ink-tool .svg-icon { width: 15px; height: 15px; }
-.ink-status { min-width: 0; flex: 0 1 auto; margin-left: 8px; font: 13px/1.3 var(--ui); color: #6b7383; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ink-status { min-width: 0; flex: 0 20 auto; margin-left: 8px; font: 13px/1.3 var(--ui); color: #6b7383; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ink-flip { flex: none; height: 26px; margin-left: 6px; padding: 0 10px; border: 1px solid rgb(0 0 0 / 0.1); border-radius: 13px; background: #fff; color: #4a5262; font: 12.5px/1 var(--ui); white-space: nowrap; }
 .ink-flip:hover { background: #f4f6f9; }
 .ink-flip[hidden] { display: none; }
@@ -848,7 +848,7 @@ select.dropdown {
 .ink-font.is-first { margin-left: 10px; }
 .ink-font:hover { background: rgb(0 0 0 / 0.05); }
 .ink-font.is-on { background: #e8f1fd; border-color: #b9d3f4; color: #1f62c4; }
-.ink-hand { margin-left: auto; flex: none; height: 26px; padding: 0 10px; border: 1px solid rgb(0 0 0 / 0.1); border-radius: 13px; background: #fff; color: #4a5262; font: 12.5px/1 var(--ui); white-space: nowrap; }
+.ink-hand { margin-left: auto; flex: 0 1 auto; min-width: 44px; overflow: hidden; text-overflow: ellipsis; height: 26px; padding: 0 10px; border: 1px solid rgb(0 0 0 / 0.1); border-radius: 13px; background: #fff; color: #4a5262; font: 12.5px/1 var(--ui); white-space: nowrap; }
 .ink-hand:hover { background: #f4f6f9; }
 .ink-canvas.is-erasing { cursor: cell; }
 .cm-ink, .ink-mark { text-decoration: underline 2px #3d8bf2; text-underline-offset: 4px; text-decoration-skip-ink: none; }
