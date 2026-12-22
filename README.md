@@ -2,7 +2,7 @@
 
 A desktop notebook for handwritten notes. You write by hand on a page beside the note, with a mouse or a pen tablet, and each line becomes text in a plain Markdown file, so what you wrote can be searched, linked and edited.
 
-It opens any folder of Markdown files and keeps everything on your computer. Runs on macOS, Windows and Linux (built with [Tauri](https://tauri.app)).
+It opens any folder of Markdown files and keeps everything on your computer. Runs on macOS, Windows, Linux and Android tablets (built with [Tauri](https://tauri.app)).
 
 Download and install: [INSTALL.md](INSTALL.md) or [tryperpetual.app](https://tryperpetual.app).
 

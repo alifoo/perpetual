@@ -35,11 +35,21 @@ chmod +x Perpetual_0.2.1_amd64.AppImage
 ./Perpetual_0.2.1_amd64.AppImage
 ```
 
+## Android tablet
+
+1. On the tablet, download [the app](https://github.com/alifoo/perpetual/releases/download/v0.2.1/Perpetual_0.2.1_android.apk) and open the file.
+2. Android asks before it installs an app from outside the Play Store. Open the settings it offers, allow your browser and go back.
+3. Open Perpetual, tap New note and write. Until the app sees a pen, your finger writes and two fingers scroll. After that the pen writes and a finger scrolls. The hand in the page's bar changes this.
+
+It needs a 64-bit tablet and was tested on Android 14 and 16. This first version has no sync and no learning features. Uninstalling the app deletes its notes, unless you choose to keep its data when Android asks.
+
 ## Updating
 
 From 0.2.1 on, Perpetual updates itself. It looks for a new version when it opens and every six hours, downloads it in the background and installs it when you quit. "Restart to update" at the bottom of the window installs it right away. The `.deb` waits for that click, because the system asks for your password.
 
 Turn this off in Settings, About. The same place has a button to check now.
+
+On a tablet, tap "Update to" at the bottom the first time. Android asks once if Perpetual may install its updates. After that, on Android 12 or later, a new version goes in by itself when you leave the app. It downloads by itself only on Wi-Fi.
 
 From 0.2.0 or 0.1.0, install the new version over the old one once. Your notes and settings stay.
 
@@ -67,7 +77,7 @@ Settings, Sync. You need git (on a Mac, `xcode-select --install`) and a GitHub a
 
 ## Uninstall
 
-Delete the app on a Mac, or uninstall it in Settings, Apps on Windows and with `sudo apt remove perpetual` on Ubuntu and Debian. Your notes are untouched. The app's data (settings and what the AI learned from your notes) stays in one folder, which you can delete too:
+Delete the app on a Mac, or uninstall it in Settings, Apps on Windows and with `sudo apt remove perpetual` on Ubuntu and Debian. Your notes are untouched, except on a tablet, where they go with the app unless you keep its data. The app's data (settings and what the AI learned from your notes) stays in one folder, which you can delete too:
 
 - macOS: `~/Library/Application Support/app.tryperpetual.desktop`
 - Windows: `%APPDATA%\app.tryperpetual.desktop`
