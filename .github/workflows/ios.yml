@@ -86,6 +86,7 @@ jobs:
       - if: failure()
         run: |
           rm -rf ~/Library/Logs/DiagnosticReports/TypeToSiri*
+          xcrun simctl spawn phone log show --last 15m --predicate 'process == "Perpetual" AND eventMessage BEGINSWITH "touches:"' --style compact > out/touches.log
           xcrun simctl spawn phone log show --last 10m --predicate 'process == "Perpetual" OR process CONTAINS "WebContent"' --style compact | tail -2000 > out/phone.log
           cp ~/Library/Logs/DiagnosticReports/*.ips out/ 2>/dev/null || true
       - if: always()

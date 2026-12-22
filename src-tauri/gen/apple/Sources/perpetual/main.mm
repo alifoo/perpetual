@@ -16,6 +16,8 @@ static NSMutableArray<NSArray<NSNumber *> *> *ended;
 /// Those still going on, by touch.
 static NSMapTable<UITouch *, NSMutableArray<NSNumber *> *> *going;
 static const NSUInteger KEPT = 12;
+/// The page, whose corner the points are counted from.
+static __weak UIView *page;
 
 + (void)watch:(UIView *)view {
   ended = [NSMutableArray new];
@@ -24,7 +26,10 @@ static const NSUInteger KEPT = 12;
   watcher.cancelsTouchesInView = NO;
   watcher.delaysTouchesBegan = NO;
   watcher.delaysTouchesEnded = NO;
-  [view addGestureRecognizer:watcher];
+  // On the view around the page: the page stops every gesture on itself or inside it as soon as it
+  // keeps a touch, and writing keeps them all.
+  page = view;
+  [view.superview ?: view addGestureRecognizer:watcher];
 }
 
 + (NSString *)strokes {
@@ -40,7 +45,7 @@ static const NSUInteger KEPT = 12;
     NSMutableArray<NSNumber *> *stroke = [going objectForKey:touch];
     // More than one point may have been felt since the last time the screen was drawn.
     for (UITouch *t in [event coalescedTouchesForTouch:touch] ?: @[ touch ]) {
-      CGPoint p = [t preciseLocationInView:self.view];
+      CGPoint p = [t preciseLocationInView:page];
       [stroke addObjectsFromArray:@[ @(p.x), @(p.y), @(t.timestamp * 1000) ]];
     }
   }
@@ -60,6 +65,7 @@ static const NSUInteger KEPT = 12;
   for (UITouch *touch in touches) {
     NSArray *stroke = [going objectForKey:touch];
     if (stroke) [ended addObject:stroke];
+    NSLog(@"touches: a stroke of %lu points, on %@", (unsigned long)stroke.count / 3, self.view.class);
     [going removeObjectForKey:touch];
   }
   while (ended.count > KEPT) [ended removeObjectAtIndex:0];
@@ -73,6 +79,7 @@ static const NSUInteger KEPT = 12;
 
 - (void)reset {
   [super reset];
+  if (going.count) NSLog(@"touches: stopped with %lu going on", (unsigned long)going.count);
   [going removeAllObjects];
 }
 
