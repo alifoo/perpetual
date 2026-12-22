@@ -23,9 +23,17 @@ ROWS = json.load(open("src-tauri/tests/features.json"))
 failed = []
 
 
+class Gone(Exception):
+    """The emulator closed by itself, which says nothing of the app."""
+
+
 def adb(*args, timeout=60):
     """A device that stops answering ends the check instead of holding it."""
-    return subprocess.run(["adb", *args], capture_output=True, timeout=timeout).stdout
+    done = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    said = done.stderr.decode(errors="replace")
+    if done.returncode and re.search(r"^(adb|error): (device .*(offline|not found)|no devices)", said, re.M):
+        raise Gone(said.strip())
+    return done.stdout
 
 
 def shell(command, timeout=60):
@@ -72,8 +80,10 @@ def screen():
     return found
 
 
-def find(name, exact=False):
-    return next((bounds for n, bounds in screen() if (n == name if exact else n.startswith(name))), None)
+def find(name, button=False):
+    """The first thing named so, or a dialog's button: its whole name, and the last one, after the title."""
+    found = [bounds for n, bounds in screen() if (n.lower() == name.lower() if button else n.startswith(name))]
+    return (found[-1] if button else found[0]) if found else None
 
 
 def in_front():
@@ -91,8 +101,8 @@ def middle(b):
     return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
 
 
-def tap(name, exact=False):
-    b = wait_for(f"“{name}” on the screen", lambda: find(name, exact), 60)
+def tap(name, button=False):
+    b = wait_for(f"“{name}” on the screen", lambda: find(name, button), 60)
     if b:
         x, y = middle(b)
         shell(f"input tap {x} {y}")
@@ -170,15 +180,14 @@ def main(apk, newer):
         tap("Delete...")
         time.sleep(1)
         picture("5b-delete")
-        # Android writes the buttons of its dialogs in capitals before version 12.
-        tap("Delete", exact=True)
-        wait_for("the deleted note out of the list", lambda: not in_files("Untitled 1"), 20)
+        tap("Delete", button=True)
+        wait_for("the deleted note out of the list", lambda: find("New folder") and not in_files("Untitled 1"), 20)
         check(shell(f"ls -A {NOTES}/.trash") == "Untitled 1.md", "the deleted note in .trash")
 
     # Upright and back.
     shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
     time.sleep(4)
-    check(not find("New folder"), "upright, the files leave room for the note")
+    check(not find("New folder") and find("More options"), "upright, the files leave room for the note")
     picture("6-upright")
     shell("settings put system user_rotation 0")
     wait_for("the files to come back lying down", lambda: find("New folder"), 15)
@@ -220,7 +229,7 @@ def start():
 
 def updates(apk, newer):
     """The app finds the newer version, and takes it the two ways it can."""
-    old, kept = version(), note()
+    old, kept, went_in = version(), note(), 0
     folder = Path(tempfile.mkdtemp())
     (folder / "newer.apk").write_bytes(Path(newer).read_bytes())
     serve = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(folder))
@@ -250,6 +259,7 @@ def updates(apk, newer):
         shell("input keyevent 3")
         wait_for("the newer version in place after leaving the app", lambda: version() == "99.0.0", 60)
         check(note() == kept, "the notes are the same")
+        went_in = time.time()
         start()
         wait_for("the newer version to open on the page", lambda: find("Handwriting page"), 60)
         picture("11-newer")
@@ -261,6 +271,8 @@ def updates(apk, newer):
     start()
     if tap("Update to 99.0.0"):
         picture("12-ask")
+        # Android asks about an app that updated itself less than 30 seconds ago.
+        time.sleep(max(0, went_in + 35 - time.time()))
         tap("Continue")
         time.sleep(3)
         picture("13-allow")
@@ -284,6 +296,10 @@ try:
     main(*sys.argv[1:3])
 except subprocess.TimeoutExpired as e:
     check(False, f"the device to answer: {e}")
+except Gone as e:
+    # android.yml starts another emulator and tries again.
+    check(False, f"the emulator to stay open: {e}")
+    Path("emulator-gone").touch()
 finally:
     log.kill()
     lines = open("tablet.log", errors="replace").read().splitlines()

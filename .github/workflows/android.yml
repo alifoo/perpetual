@@ -104,7 +104,7 @@ jobs:
           - { android: 14, api: 34, gpu: swangle_indirect }
           - { android: 16, api: 36, gpu: swiftshader_indirect }
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -115,8 +115,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
+      - name: Use the app
+        id: use
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with: &emulator
           api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
@@ -126,6 +129,14 @@ jobs:
           cores: 4
           ram-size: 4096M
           script: python3 .github/check-android.py perpetual-x86_64.apk newer-x86_64.apk
+      # The emulator closes by itself now and then. Only then is there another try, never for a failed check.
+      - name: Use the app on another emulator
+        if: steps.use.outcome == 'failure' && hashFiles('emulator-gone') != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with: *emulator
+      - name: The checks failed
+        if: steps.use.outcome == 'failure' && hashFiles('emulator-gone') == ''
+        run: exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
