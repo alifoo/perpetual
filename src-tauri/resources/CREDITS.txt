@@ -4,4 +4,11 @@ Tatoeba (https://tatoeba.org), licensed under CC BY 2.0 FR
 
 htr.onnx is Perpetual's handwriting model (MIT). It was trained on lines drawn with the Hershey
 fonts and with handwriting fonts under the SIL Open Font License (Google Fonts and the EMS fonts
-in Inkscape), writing Tatoeba sentences and public-domain books from Project Gutenberg.
+in Inkscape), writing Tatoeba sentences and public-domain books from Project Gutenberg, and on
+handwriting by people from two collections:
+- the Digital Ink Diagram data (DIDI) by Google, licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/),
+  https://github.com/google-research/google-research/tree/master/didi_dataset
+- the Handwriting Recognition Toolkit data (HWRT) by Martin Thoma, symbols drawn by the users of
+  Detexify, made available under the Open Database License (https://opendatacommons.org/licenses/odbl/1-0/),
+  https://zenodo.org/records/50022

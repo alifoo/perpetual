@@ -12,7 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
-from glyphs import Font, fonts
+import hands
+from glyphs import _COMPOSED, Font, _add_accents, fonts
 
 TEXT_DIR = Path(__file__).parent / "data" / "text"
 TATOEBA = Path(__file__).parent / "data" / "tatoeba"
@@ -21,7 +22,9 @@ CHARSET = (
     " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
     "áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇ"
     ".,;:!?'\"-()/%&+=*#@$<>[]_"
+    "→←↔↑↓⇒⇔✓☐☑☒★♥⚡•°²³×÷±≈≠≤≥≡~∞√∑∏∫∂∇∝∈∅∀∃∴∵αβγδεθλμπρστφψωΔΩ£€§{}"
 )
+SYMBOLS = CHARSET[CHARSET.index("→") :]
 INDEX = {c: i + 1 for i, c in enumerate(CHARSET)}  # 0 is the CTC blank
 
 
@@ -63,6 +66,49 @@ class Corpus:
                 self.books.extend(_clean(_gutenberg_body(p.read_text(errors="ignore"))).split())
         extra = Path(__file__).parent / "notes.txt"
         self.notes = [l.strip() for l in extra.read_text().splitlines() if l.strip()] if extra.exists() else []
+
+    def _formula(self) -> str:
+        r = self.r
+        n = lambda: r.choice([str(r.randint(0, 9)), str(r.randint(10, 999)), f"{r.randint(0, 99)},{r.randint(0, 99)}"])
+        # Letters next to signs that look like them: x and ×, v and √, E and ∈, o and °.
+        v = lambda: r.choice(["x", "y", "a", "b", "c", "n", "k", "t", "v", "m", "E", "F", "A", "V", "T", "R", "p", "q", "u", "w", *"αβγδεθλμπρστφψωΔΩ"])
+        t = lambda: r.choice([n, v, v, lambda: n() + v(), lambda: r.choice("Δ∂∇") + v(), lambda: v() + r.choice("²³"), lambda: "√" + n()])()
+        rel = lambda: r.choice("===≈≠≤≥<>≡∝→⇒⇔~")
+        k = r.random()
+        if k < 0.35:
+            s = f"{t()} {rel()} {t()}"
+        elif k < 0.6:
+            s = f"{t()} {r.choice('+-×÷±×/')} {t()} {rel()} {t()}"
+        elif k < 0.7:
+            s = f"{n()} {r.choice('×÷±+-')} {n()}"
+        elif k < 0.8:
+            s = n() + r.choice(["°", "°C", " °C", " m²", " cm²", " m³", "²", "³", " μm", " Ω", " km²"])
+        elif k < 0.87:
+            s = f"{v()} ∈ {r.choice(['A', 'R', 'N', 'B', '∅', '{' + n() + ', ' + n() + '}'])}"
+        elif k < 0.94:
+            s = f"{r.choice('∑∏∫∑∫')} {t()} {r.choice('+-=')} {t()}"
+        else:
+            s = f"{r.choice('∀∃∴∵')} {t()} {rel()} {t()}"
+        return s.replace(" ", "") if r.random() < 0.35 else s
+
+    def symbols(self) -> str:
+        """Text with the signs people put in their notes."""
+        r = self.r
+        k = r.random()
+        if k < 0.35:
+            return self._formula()[:32]
+        words = self._span(r.choice(self.sentences["pt" if r.random() < 0.6 else "en"]).split(), 1, 5).strip(".").split()
+        if k < 0.55:  # a list, or a line marked at its start
+            return " ".join([r.choice("→→✓✓☐☐☐☑☑☒★★••••♥⚡∴⇒"), *words])[:44].strip()
+        if k < 0.8:  # one thing leads to another
+            i = r.randint(1, len(words))
+            words.insert(i, r.choice("→→→→←↔↑↓⇒⇒⇔≠≈~+=×"))
+            if i == len(words) - 1:
+                words.append(self._token())
+        else:  # any of them anywhere, so none is rare
+            for _ in range(r.randint(1, 3)):
+                words.insert(r.randint(0, len(words)), r.choice(SYMBOLS))
+        return " ".join(words)[:44].strip()
 
     def _span(self, words: list[str], lo: int, hi: int) -> str:
         n = self.r.randint(lo, hi)
@@ -125,7 +171,78 @@ def _densify(st: np.ndarray, step: float) -> np.ndarray:
     return np.asarray(out, dtype=np.float32)
 
 
-def render(text: str, rng: np.random.Generator, font: Font | None = None, exclude: tuple[str, ...] = ()) -> list[np.ndarray]:
+def hands_signs(split: str) -> dict:
+    return hands.signs(split)
+
+
+class PeopleGlyphs(dict):
+    """Letters people wrote (hands.py): each time one is asked for, another of its writer's, or of
+    anyone's when the writer has none. A mark on a letter is drawn on the letter by _add_accents."""
+
+    def __init__(self, hands: list[dict], pool: dict, rng: np.random.Generator, split: str = "train") -> None:
+        super().__init__()
+        self.signs = hands_signs(split)
+        self.hands, self.pool, self.rng = hands, pool, rng
+
+    def __contains__(self, c: object) -> bool:
+        return c in self.signs or c in self.pool or (c in _COMPOSED and _base(str(c)) in self.pool)
+
+    def _any(self, c: str) -> tuple[list[np.ndarray], float]:
+        own = [g for h in self.hands for g in h.get(c, ())]
+        return (own or self.pool[c])[self.rng.integers(len(own) or len(self.pool[c]))]
+
+    def get(self, c, default=None):
+        if c in self.signs:
+            return self.signs[c][self.rng.integers(len(self.signs[c]))]
+        if c in self.pool:
+            return self._any(c)
+        if c not in self:
+            return default
+        base = _base(c)
+        one = Font("letter", {base: self._any(base)}, False)
+        _add_accents(one, only=c)
+        return one.glyphs[c]
+
+
+def _base(c: str) -> str:
+    return unicodedata.normalize("NFD", c)[0] if c else c
+
+
+def by_people(text: str, rng: np.random.Generator, exclude: tuple[str, ...] = (), split: str = "train") -> list[np.ndarray]:
+    """`text` written with letters people wrote, mostly of two or three hands."""
+    data = hands.load()
+    some = [data["hands"][i]["letters"] for i in rng.integers(len(data["hands"]), size=3)]
+    font = Font("people", PeopleGlyphs(some, data["pool"], rng, split), cursive=bool(rng.random() < 0.5))
+    return render(text, rng, font=font, exclude=exclude, people=True)
+
+
+def people_line(rng: np.random.Generator) -> tuple[str, list[np.ndarray]]:
+    """Up to four words exactly as one person wrote them, side by side: (text, strokes)."""
+    data = hands.load()
+    while True:
+        words = data["hands"][rng.integers(len(data["hands"]))]["words"]
+        if words:
+            break
+    texts, out, x = [], [], 0.0
+    for i in rng.permutation(len(words))[: rng.integers(1, 5)]:
+        text, strokes = words[i]
+        if len(" ".join([*texts, text])) > 40:
+            break
+        texts.append(text)
+        out += [s + np.array([x, 0], dtype=np.float32) for s in strokes]
+        x = max(float(s[:, 0].max()) for s in out) + rng.uniform(0.1, 0.32)
+    k, slant = rng.uniform(0.15, 0.28) / hands.XH, rng.normal(0.0, 0.1)
+    turn, base = np.deg2rad(rng.normal(0, 1.5)), rng.normal(0.0, 0.06)
+    wide = k * rng.normal(1.0, 0.08)
+    c, s = np.cos(turn), np.sin(turn)
+    done = []
+    for st in out:
+        px, py = st[:, 0] * wide - slant * st[:, 1] * k, st[:, 1] * k
+        done.append(np.column_stack([c * px - s * py, s * px + c * py + base]).astype(np.float32))
+    return " ".join(texts), done
+
+
+def render(text: str, rng: np.random.Generator, font: Font | None = None, exclude: tuple[str, ...] = (), people: bool = False) -> list[np.ndarray]:
     """The strokes of `text` written on one row, in writing order."""
     fs = [f for f in fonts() if f.name not in exclude]
     if font is None:
@@ -140,9 +257,14 @@ def render(text: str, rng: np.random.Generator, font: Font | None = None, exclud
     wob = rng.uniform(0.0, 0.06)
     late_dots = rng.random() < 0.6
     mix = rng.random() < 0.3
+    if people:
+        # A person's letters already wobble, lean and vary: only a little is added.
+        wob, slant, mix, spacing = wob * 0.3, rng.normal(0.0, 0.12), False, rng.uniform(0.88, 1.15)
+        space = rng.uniform(0.9, 1.8)
 
     x = 0.0
     words: list[list[np.ndarray]] = [[]]
+    signs: set[int] = set()  # strokes of symbols, never joined to the letters beside them
     for c in text:
         if c == " ":
             adv = font.glyphs.get(" ", ([], 0.8))[1]
@@ -151,6 +273,9 @@ def render(text: str, rng: np.random.Generator, font: Font | None = None, exclud
                 words.append([])
             continue
         g = font.glyphs.get(c)
+        drawn = hands.signs().get(c) if c in SYMBOLS and not people else None
+        if drawn and (g is None or rng.random() < 0.8):
+            g = drawn[rng.integers(len(drawn))]
         if g is None:
             # Never skip it: the label would name a character that is not in the ink.
             having = [f for f in fs if c in f.glyphs]
@@ -172,6 +297,8 @@ def render(text: str, rng: np.random.Generator, font: Font | None = None, exclud
             if len(q) > 1 and rng.random() < 0.06:
                 q = q[::-1].copy()  # some hands draw a stroke the other way
             placed.append(q)
+        if c in SYMBOLS:
+            signs.update(id(q) for q in placed)
         words[-1].extend(placed)
         x += adv * spacing * sc
     if not words[-1]:
@@ -183,11 +310,14 @@ def render(text: str, rng: np.random.Generator, font: Font | None = None, exclud
         later: list[np.ndarray] = []
         for st in word:
             ext = float(np.ptp(st[:, 0]) + np.ptp(st[:, 1])) if len(st) > 1 else 0.0
+            if id(st) in signs:
+                main.append(st)
+                continue
             small = ext < 0.45 and len(main) > 0
             if late_dots and small:
                 later.append(st)
                 continue
-            if join and main and np.linalg.norm(main[-1][-1] - st[0]) < 0.4:
+            if join and main and id(main[-1]) not in signs and np.linalg.norm(main[-1][-1] - st[0]) < 0.4:
                 main[-1] = np.concatenate([main[-1], st[1:] if np.linalg.norm(main[-1][-1] - st[0]) < 1e-3 else st])
             else:
                 main.append(st)

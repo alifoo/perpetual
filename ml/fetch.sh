@@ -1,13 +1,17 @@
 #!/bin/sh
-# Downloads what training needs into data/ (about 100 MB). Needs curl, python3 and gh (signed in).
+# Downloads what training needs into data/ (about 250 MB, plus 1.2 GB that didi.py reads without
+# keeping). Needs curl, python3 and gh (signed in).
 set -e
 cd "$(dirname "$0")"
-mkdir -p data/fonts data/gfonts data/text data/tatoeba
+mkdir -p data/fonts data/gfonts data/text data/tatoeba data/hwrt
 
 # Everyday sentences, CC BY 2.0 FR.
 for l in por eng; do
   curl -fL -o data/tatoeba/$l.tsv.bz2 "https://downloads.tatoeba.org/exports/per_language/$l/${l}_sentences.tsv.bz2"
 done
+
+# Symbols people drew for Detexify (HWRT), ODbL.
+curl -fL -o data/hwrt/2015-01-28-data.tar "https://zenodo.org/records/50022/files/2015-01-28-data.tar?download=1"
 
 # Public-domain books: three in Portuguese, six in English.
 for id in 55752 54829 55682 1342 11 1661 84 2701 98; do

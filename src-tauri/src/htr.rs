@@ -15,7 +15,7 @@ use tract_onnx::prelude::*;
 use crate::decode::{decode, Language, List, Tuning, Words};
 
 /// The characters the model writes, in its output order after the CTC blank (`ml/synth.py`).
-const CHARSET: &str = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇ.,;:!?'\"-()/%&+=*#@$<>[]_";
+const CHARSET: &str = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇ.,;:!?'\"-()/%&+=*#@$<>[]_→←↔↑↓⇒⇔✓☐☑☒★♥⚡•°²³×÷±≈≠≤≥≡~∞√∑∏∫∂∇∝∈∅∀∃∴∵αβγδεθλμπρστφψωΔΩ£€§{}";
 const MODEL_FILE: &str = "htr.onnx";
 /// Distance between resampled points, in rows.
 const STEP: f64 = 0.03;

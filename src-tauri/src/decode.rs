@@ -24,6 +24,11 @@ fn symbol(c: char) -> Option<u8> {
     LETTERS.chars().position(|l| l == low).map(|i| i as u8 + 1)
 }
 
+/// Arrows, ticks, Greek letters: what the model reads besides the letters and marks of a keyboard.
+fn is_sign(c: char) -> bool {
+    matches!(c, '~' | '{' | '}') || (!c.is_ascii() && symbol(c).is_none())
+}
+
 #[derive(Clone, Debug)]
 struct Node {
     symbol: u8,
@@ -153,12 +158,14 @@ pub struct Tuning {
     pub names: f64,
     /// How much the word before decides, from 0 (nothing) to 1.
     pub context: f64,
+    /// How rare a sign (→, ✓, π) is next to letters and commas.
+    pub sign: f64,
     pub beam: usize,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
-        Tuning { language: 0.4, length: 0.3, unknown: 0.05, names: 8.0, context: 0.85, beam: 16 }
+        Tuning { language: 0.5, length: 0.3, unknown: 0.05, names: 8.0, context: 0.85, sign: 0.003, beam: 32 }
     }
 }
 
@@ -256,6 +263,7 @@ struct Model<'a> {
     pairs: Vec<&'a Pairs>,
     context: f64,
     names: f64,
+    sign: f64,
     patterns: &'a Patterns,
     base: [f64; SOURCES],
 }
@@ -273,7 +281,7 @@ impl<'a> Model<'a> {
         base[lists.len()] = own_share;
         lists.push(own);
         base[SOURCES - 1] = unknown;
-        Model { lists, pairs, context: t.context, names: t.names, patterns: &language.patterns, base }
+        Model { lists, pairs, context: t.context, names: t.names, sign: t.sign, patterns: &language.patterns, base }
     }
 
     fn start(&self) -> State {
@@ -307,6 +315,9 @@ impl<'a> Model<'a> {
             (Last::Space | Last::Start, Last::Mark) => 0.2,
             _ => 1.0,
         };
+        if is_sign(c) {
+            p *= self.sign;
+        }
         if kind != Last::Space {
             n.before = [NO_WORD; SOURCES];
         }
@@ -401,8 +412,8 @@ impl<'a> Model<'a> {
         joint[SOURCES - 1] *= self.patterns.prob(&context[context.len().saturating_sub(CONTEXT)..], END);
         let after: f64 = joint.iter().sum();
         for i in 0..SOURCES {
-            // Half from the row so far, half from the start: people mix languages.
-            n.prior[i] = 0.5 * self.base[i] + 0.5 * joint[i] / after.max(1e-300);
+            // Mostly from the row so far, some from the start: people mix languages.
+            n.prior[i] = 0.15 * self.base[i] + 0.85 * joint[i] / after.max(1e-300);
         }
         after / before.max(1e-300)
     }
@@ -423,10 +434,40 @@ struct Prefix {
     children: Vec<(usize, usize)>,
 }
 
+/// The likeliest character of each frame, with no word list.
+fn letter_by_letter(lp: &[Vec<f32>], chars: &[char]) -> Vec<(char, usize)> {
+    let mut last = 0;
+    let mut out = Vec::new();
+    for (frame, row) in lp.iter().enumerate() {
+        let best = (0..row.len()).fold(0, |b, c| if row[c] > row[b] { c } else { b });
+        if best != 0 && best != last {
+            out.push((chars[best - 1], frame));
+        }
+        last = best;
+    }
+    out
+}
+
+/// Whether a reading is a formula: it has a mathematical sign and no words, only letters that stand
+/// for something (`E = mc²`) and the names of functions.
+fn is_formula(read: &[(char, usize)]) -> bool {
+    const SIGNS: &str = "=<>+×÷±≈≠≤≥≡∞√∑∏∫∂∇∝∈∅∀∃∴∵²³°";
+    const FUNCTIONS: [&str; 10] = ["sen", "sin", "cos", "tan", "log", "lim", "max", "min", "mod", "exp"];
+    let text: String = read.iter().map(|r| r.0).collect();
+    // Greek letters are signs here, not letters of a word.
+    let mut words = text.split(|c: char| !c.is_alphabetic() || is_sign(c));
+    text.contains(|c| SIGNS.contains(c)) && words.all(|w| w.chars().count() < 3 || FUNCTIONS.contains(&w.to_lowercase().as_str()))
+}
+
 /// Reads a row: `lp[frame][class]`, class 0 the CTC blank and class i + 1 `chars[i]`. Returns the
 /// characters, each with the frame where it was read. `own` are the person's words.
 pub fn decode(lp: &[Vec<f32>], chars: &[char], language: &Language, own: &Words, t: &Tuning) -> Vec<(char, usize)> {
     const NONE: f64 = f64::NEG_INFINITY;
+    let plain = letter_by_letter(lp, chars);
+    // The word lists would take the x of a formula for a slip of the pen.
+    if is_formula(&plain) {
+        return plain;
+    }
     let model = Model::new(language, own, t);
     let mut all = vec![Prefix { parent: 0, class: 0, state: model.start(), score: 0.0, children: Vec::new() }];
     // Each live reading's probability when the last frame was a blank, and when it was its last character.
@@ -591,6 +632,13 @@ mod tests {
         let unclear = [(5, 'o', 0.45)];
         assert_eq!(read(&frames("the cast", &unclear), &Words::new([])), "the cost");
         assert_eq!(read(&frames("old cast", &unclear), &Words::new([])), "old cast");
+    }
+
+    #[test]
+    fn a_letter_in_a_formula_does_not_become_a_word() {
+        let unclear = [(0, 'a', 0.3)];
+        assert_eq!(read(&frames("x = 3", &unclear), &Words::new([])), "x = 3");
+        assert_eq!(read(&frames("x casa", &unclear), &Words::new([])), "a casa");
     }
 
     #[test]

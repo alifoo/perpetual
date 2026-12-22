@@ -153,9 +153,9 @@ _COMPOSED = {
 }
 
 
-def _add_accents(font: Font) -> None:
+def _add_accents(font: Font, only: str = "") -> None:
     for c, seq in _COMPOSED.items():
-        if c in font.glyphs:
+        if c in font.glyphs or (only and c != only):
             continue
         base = seq[0]
         if base == "ı":  # dotless i: the i without its dot

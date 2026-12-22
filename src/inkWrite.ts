@@ -194,6 +194,20 @@ export function embedLines(doc: string): { name: string; from: number; to: numbe
   return readLines(doc).lines.flatMap((l) => (l.embed ? [{ name: l.embed, from: l.from, to: l.to }] : []));
 }
 
+const LIST_ITEM = /^\s*([-*+]|\d{1,9}[.)])\s/;
+
+/**
+ * The line of the list item that line `n` of the note continues, or -1. In Markdown a line right
+ * below an item is part of it, unless it starts something else (an item, a heading, a quote).
+ */
+export function itemContinued(lines: readonly string[], n: number): number {
+  const starts = (l: string) => !l.trim() || /^\s*(#{1,6}\s|>|```|~~~|\$\$|!\[\[)/.test(l);
+  const text = lines[n] ?? "";
+  if (starts(text) || LIST_ITEM.test(text)) return -1;
+  for (let i = n - 1; i >= 0 && !starts(lines[i] ?? ""); i--) if (LIST_ITEM.test(lines[i] ?? "")) return i;
+  return -1;
+}
+
 const HEADING_SIZE = [1.5, 1.3, 1.15, 1.08, 1.04, 1];
 
 /** The visible characters of one markdown line, each with its place in the note. */
@@ -319,6 +333,8 @@ export function layoutPage(doc: string, boxes: Box[], pen: Pen, drawings: Map<st
   const items: Placed[] = [];
   const lineInfo: Layout["lines"] = [];
   let row = 0;
+  /** The row right below the last thing on the page, whatever blank lines follow it in the note. */
+  let below = 0;
   let blankBefore = true;
   for (const line of lines) {
     if (line.blank) {
@@ -338,6 +354,7 @@ export function layoutPage(doc: string, boxes: Box[], pen: Pen, drawings: Map<st
       items.push({ kind: "drawing", line: li, row: at, rows: d.rows, x: d.x0, w: d.x1 - d.x0, name: line.embed, end: line.to, gap: at - above });
       lineInfo.push({ to: line.to, lastRow: at + d.rows - 1 });
       row = Math.max(row, at + d.rows);
+      below = row;
       // The blank line the note needs after a drawing takes no row: writing right below it stays there.
       blankBefore = true;
       continue;
@@ -362,7 +379,8 @@ export function layoutPage(doc: string, boxes: Box[], pen: Pen, drawings: Map<st
     const box = (b: Box) => {
       const w = b.x1 - b.x0;
       let at = { row: b.row, x: b.x0 };
-      if (!any && b.row < row) at = { row, x: b.x0 };
+      // What was written right below the text stays there, even with a blank line between them in the note.
+      if (!any && b.row < row) at = { row: b.row >= below ? b.row : row, x: b.x0 };
       else if (any && (b.row < row || (b.row === row && b.x0 < x - 2))) {
         if (x + w > RIGHT) {
           row++;
@@ -399,6 +417,7 @@ export function layoutPage(doc: string, boxes: Box[], pen: Pen, drawings: Map<st
     lineInfo.push({ to: line.to, lastRow: row });
     if (any) {
       row++;
+      below = row;
       blankBefore = false;
     }
   }

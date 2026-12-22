@@ -21,6 +21,7 @@ import {
   embedLines,
   insertionFor,
   inTheWay,
+  itemContinued,
   layoutPage,
   loadFonts,
 } from "./inkWrite";
@@ -85,7 +86,14 @@ type Seg = {
    * is then the word, which the strokes follow.
    */
   on?: number;
+  /** The dot or box the line starts with on the page, which the note has as "- " or "- [ ] ". */
+  bullet?: string;
+  /** Set when the blank line before it in the note was put there to end a list (see leaveList). */
+  apart?: boolean;
 };
+
+/** A dot or a box drawn before a line, as Markdown writes a list and its tasks. */
+const LISTS: Record<string, string> = { "•": "- ", "☐": "- [ ] ", "☑": "- [x] ", "☒": "- [x] " };
 /** `gaps`: for each drawing of the note, by file name, how many rows below the text before it it starts. */
 type InkNote = { strokes: Stroke[]; segs: Seg[]; gaps?: Record<string, number> };
 type Store = { version: 2; notes: Record<string, InkNote> };
@@ -719,15 +727,28 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   const running = new Set<string>();
   const learnTimers = new Map<string, number>();
 
-  /** Learns from a stretch once the person has stopped writing on it for a moment. */
+  /** Once the person has stopped writing on a stretch for a moment, it is a whole line: learns from it. */
   function learnSoon(seg: Seg) {
     clearTimeout(learnTimers.get(seg.id));
     learnTimers.set(
       seg.id,
       window.setTimeout(() => {
         if (running.has(seg.id) || seg.detached || !seg.text || !visible.has(seg.id)) return;
+        leaveList(seg);
         const strokes = note.strokes.filter((s) => s.seg === seg.id && !s.mark).map((s) => s.pts);
-        learnLine(`${rel}#${seg.id}`, seg.text, strokes, seg.words ?? null);
+        if (!seg.bullet) {
+          learnLine(`${rel}#${seg.id}`, seg.text, strokes, seg.words ?? null);
+          return;
+        }
+        // The dot or box before the line is not one of its letters.
+        const [dot, first] = seg.words ?? [];
+        if (!dot || !first) return;
+        const edge = (dot.x1 + first.x0) / 2;
+        const letters = strokes.filter((pts) => {
+          const [x0, x1] = spanX(pts);
+          return (x0 + x1) / 2 > edge;
+        });
+        learnLine(`${rel}#${seg.id}`, seg.text.replace(/^- (\[[ x]\] )?/, ""), letters, seg.words?.slice(1) ?? null);
       }, 1500),
     );
   }
@@ -754,25 +775,15 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
       return;
     }
     say(warmDone ? "Reading..." : LOADING);
-    const readRun = (some: Stroke[]): Promise<{ r: Reading; ox: number; scale: number } | null> => {
+    const readRow = (some: Stroke[]): Promise<{ r: Reading; ox: number; scale: number } | null> => {
       if (ENGINE === "own")
         return invoke<Reading>("ink_read", { strokes: some.map((s) => s.pen ?? s.pts), baseline: baselineOf(seg.row), rowH: ROW_H, words: host.words() }).then((r) => ({ r, ox: 0, scale: 1 }));
       const image = renderForReading(some);
       if (!image) return Promise.resolve(null);
       return invoke<Reading>("ink_recognize", { pngBase64: image.png, languages, words: host.words() }).then((r) => ({ r, ox: image.ox, scale: READ_SCALE }));
     };
-    // The arrows of the line are read here, and the writing between them by the model.
-    const runs = runsOf(strokes.map((s) => s.pen ?? s.pts));
-    const arrows = runs.some((r) => r.arrow);
-    const read = arrows
-      ? Promise.all(runs.map((run) => run.arrow ?? readRun(run.strokes.flatMap((i) => strokes[i] ?? [])).then((got) => got?.r.text.trim() ?? ""))).then((parts) => ({
-          r: { text: parts.filter(Boolean).join(" "), chars: [] },
-          ox: 0,
-          scale: 1,
-        }))
-      : readRun(strokes);
     void warmUp()
-      .then(() => read)
+      .then(() => readRow(strokes))
       .then(
         (got) => {
           if (!got) return;
@@ -780,8 +791,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
           if (clean || !strokes.length) place(seg, clean);
           seg.words = clean ? wordBoxes(got.r, got.ox, got.scale) : null;
           say(clean ? `“${clean}”` : "");
-          // Which stroke is which letter is only known when the whole line was read at once.
-          if (clean && !arrows) learnSoon(seg);
+          if (clean) learnSoon(seg);
           if (clean && using === "pen") offer("Keep as a drawing", () => toDrawing(seg));
         },
         (e) => say(String(e)),
@@ -800,9 +810,16 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   }
 
   /** Writes a segment's text into the note: in place of its old text, or where its strokes sit among the note's lines. */
-  function place(seg: Seg, text: string) {
+  function place(seg: Seg, read: string) {
     const state = host.state();
     if (!state || seg.detached) return;
+    let text = read;
+    /** Writes the line's dot or box as a list, when the stretch starts its line in the note. */
+    const asList = (startsLine: boolean) => {
+      const m = /^([•☐☑☒])\s+(?=\S)/.exec(read);
+      seg.bullet = startsLine ? m?.[1] : undefined;
+      if (m && startsLine) text = (LISTS[m[1] ?? ""] ?? "") + read.slice(m[0].length);
+    };
     const ranges = inkRanges(state);
     const mine = ranges.find((r) => r.id === seg.id && !r.own);
     if (mine) {
@@ -810,6 +827,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
         detach(seg);
         return;
       }
+      asList(mine.from === state.doc.lineAt(mine.from).from);
       if (!text) {
         // Every stroke of the stretch is gone: so is its text, with the break before it.
         const before = state.doc.sliceString(Math.max(0, mine.from - 2), mine.from);
@@ -834,6 +852,7 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     for (const s of note.strokes) if (s.seg === seg.id) x0 = Math.min(x0, spanX(s.pts)[0]);
     const ins = insertionFor(fresh, seg.row, Number.isFinite(x0) ? x0 : 0);
     const start = ins.at + ins.before.length;
+    asList(ins.before ? ins.before.endsWith("\n") : ins.at === state.doc.lineAt(ins.at).from);
     host.apply({
       changes: { from: ins.at, insert: ins.before + text + ins.after },
       effects: inkEffects.set.of({ id: seg.id, from: start, to: start + text.length }),
@@ -841,6 +860,48 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
     seg.text = text;
     persist();
     schedule();
+  }
+
+  /**
+   * Ends a list where the page ends it. A line written under a dot or a box, at the same margin,
+   * is a new paragraph, so the note needs a blank line before it; one that starts further right,
+   * under the item's text, goes on with the item.
+   */
+  function leaveList(seg: Seg) {
+    const state = host.state();
+    const mine = state && inkRanges(state).find((r) => r.id === seg.id && !r.own);
+    if (!state || !mine) return;
+    const doc = state.doc.toString().split("\n");
+    const { items, lines } = layoutNow(state);
+    const first = (n: number) => {
+      const to = state.doc.line(n + 1).to;
+      return items.find((it) => lines[it.line]?.to === to);
+    };
+    const apart = (n: number) => {
+      const item = itemContinued(doc, n);
+      const [dot, text] = [item < 0 ? undefined : first(item), first(n)];
+      if (!dot || !text) return false;
+      const words = dot.kind === "box" ? note.segs.find((s) => s.id === dot.id)?.words : null;
+      return text.x < (words?.[0] ? words[0].x1 : dot.x + (dot.kind === "word" ? dot.w : ROW_H / 2));
+    };
+    const at = state.doc.lineAt(mine.from).number - 1;
+    if (seg.bullet && seg.apart) {
+      // The dot came after the letters: the line is one more item of the list above.
+      seg.apart = undefined;
+      const blank = at > 0 && !doc[at - 1]?.trim() ? state.doc.line(at) : null;
+      if (blank) host.apply({ changes: { from: blank.from, to: blank.to + 1 } });
+      return;
+    }
+    // The line itself, and the one that was already below a new item.
+    const cuts = (seg.bullet ? [at, at + 1] : [at]).filter((n) => n < doc.length && apart(n));
+    if (!cuts.length) return;
+    for (const n of cuts) {
+      const id = first(n);
+      const own = id?.kind === "box" ? note.segs.find((s) => s.id === id.id) : undefined;
+      if (own) own.apart = true;
+    }
+    host.apply({ changes: cuts.map((n) => ({ from: state.doc.line(n + 1).from, insert: "\n" })) });
+    persist();
   }
 
   /** The stretch a new stroke on `row` belongs to: the row's current one, unless the note took it over. */
@@ -947,7 +1008,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   /** An arrow drawn in a line of writing: a character of that line, not a drawing. */
   function inLine(pts: number[]): boolean {
     const b = boundsOf([pts]);
-    if (b.x1 - b.x0 > ROW_H * 5 || !runsOf([pts])[0]?.arrow) return false;
+    const [w, h] = [b.x1 - b.x0, b.y1 - b.y0];
+    if (w > ROW_H * 5 || !((h < ROW_H * 0.6 && w > h * 2.2) || runsOf([pts])[0]?.arrow)) return false;
     const row = rowFor(pts);
     const beside = (x0: number, x1: number) => x0 < b.x1 + ROW_H * 3 && x1 > b.x0 - ROW_H * 3;
     if (layout?.items.some((it) => it.kind !== "drawing" && it.row === row && beside(it.x, it.x + it.w))) return true;

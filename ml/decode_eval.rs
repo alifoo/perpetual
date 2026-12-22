@@ -1,7 +1,7 @@
 //! Letters misread with and without the word search, on the lines of `decode_eval.py`.
 //!
 //!   rustc -O --edition 2021 ml/decode_eval.rs -o ml/data/eval/run
-//!   ml/data/eval/run ml/data/eval src-tauri/resources/words-pt.txt src-tauri/resources/words-en.txt [--grid] [--only=notes]
+//!   ml/data/eval/run ml/data/eval src-tauri/resources/words-pt.txt src-tauri/resources/words-en.txt [--grid] [--signs] [--only=notes]
 
 #[allow(dead_code)]
 #[path = "../src-tauri/src/decode.rs"]
@@ -10,7 +10,7 @@ mod decode;
 use decode::{decode, Language, List, Tuning, Words};
 use std::collections::BTreeMap;
 
-const CHARSET: &str = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇ.,;:!?'\"-()/%&+=*#@$<>[]_";
+const CHARSET: &str = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇ.,;:!?'\"-()/%&+=*#@$<>[]_→←↔↑↓⇒⇔✓☐☑☒★♥⚡•°²³×÷±≈≠≤≥≡~∞√∑∏∫∂∇∝∈∅∀∃∴∵αβγδεθλμπρστφψωΔΩ£€§{}";
 
 struct Line {
     kind: String,
@@ -64,6 +64,24 @@ fn score(lines: &[Line], read: impl Fn(&Line) -> String + Sync) -> (BTreeMap<Str
     (sums.into_iter().map(|(k, (e, n))| (k, 100.0 * e as f64 / n as f64)).collect(), texts)
 }
 
+/// How many of the signs are read, and how many are seen in lines that have none.
+fn signs(lines: &[Line], texts: &[String]) -> String {
+    let sign = |c: char| CHARSET.chars().skip_while(|&c| c != '→').any(|s| s == c);
+    let (mut read, mut all, mut seen) = (0, 0, 0);
+    let mut missed: BTreeMap<char, usize> = BTreeMap::new();
+    for (l, t) in lines.iter().zip(texts) {
+        match l.text.chars().find(|&c| sign(c)) {
+            Some(c) if l.kind == "signs" => {
+                all += 1;
+                if t.contains(c) { read += 1 } else { *missed.entry(c).or_default() += 1 }
+            }
+            None if l.kind != "madeup" => seen += t.chars().filter(|&c| sign(c)).count(),
+            _ => {}
+        }
+    }
+    format!("signs read {read} of {all}, {seen} seen where there are none; missed {missed:?}")
+}
+
 fn show(name: &str, s: &BTreeMap<String, f64>) {
     let cells: Vec<String> = s.iter().map(|(k, v)| format!("{k} {v:5.2}%")).collect();
     println!("{name:44} {}", cells.join("  "));
@@ -103,9 +121,18 @@ fn main() {
     let own = Words::new([]);
     let (plain, before) = score(&lines, |l| greedy(&l.lp, &chars));
     show("letter by letter", &plain);
+    println!("{}", signs(&lines, &before));
     // Tuned on the even lines, reported on the odd ones.
     let run = |set: &[Line], t: Tuning| score(set, |l| decode(&l.lp, &chars, &language, &own, &t).iter().map(|x| x.0).collect());
     let mut best = Tuning::default();
+    if args.iter().any(|a| a == "--signs") {
+        for sign in [1.0, 0.1, 0.03, 0.01, 0.003, 0.001] {
+            let (s, texts) = run(&lines, Tuning { sign, ..best });
+            show(&format!("sign {sign}"), &s);
+            println!("  {}", signs(&lines, &texts).split("; missed").next().unwrap());
+        }
+        return;
+    }
     if grid {
         let (mut tune, mut test) = (Vec::new(), Vec::new());
         for (i, l) in lines.into_iter().enumerate() {
@@ -113,17 +140,17 @@ fn main() {
             if (i / 8) % 2 == 0 { tune.push(l) } else { test.push(l) }
         }
         let mut low = f64::MAX;
-        for language in [0.3, 0.4, 0.5, 0.6] {
-            for names in [1.0, 3.0, 8.0, 20.0] {
-                for unknown in [0.05, 0.1, 0.2, 0.35] {
-                    let t = Tuning { language, names, unknown, beam: 12, ..Tuning::default() };
+        for language in [0.4, 0.55, 0.7, 0.85, 1.0, 1.2] {
+            for length in [0.3, 0.6, 1.0] {
+                for unknown in [0.05, 0.1, 0.2] {
+                    let t = Tuning { language, length, unknown, beam: 12, ..Tuning::default() };
                     let (s, _) = run(&tune, t);
                     // Random letters are left out: nobody writes them.
-                    let errors = s["modern"] * 2.0 + s["notes"] + s["outside"] + s["number"];
+                    let errors = s["modern"] * 2.0 + s["notes"] + s["outside"] + s["number"] + s["unseen"];
                     if errors < low {
                         low = errors;
                         best = t;
-                        show(&format!("{language} {names} {unknown}"), &s);
+                        show(&format!("{language} {length} {unknown}"), &s);
                     }
                 }
             }
@@ -139,6 +166,7 @@ fn main() {
     }
     let (s, after) = run(&lines, best);
     show("with the word search", &s);
+    println!("{}", signs(&lines, &after));
     for ((l, b), a) in lines.iter().zip(&before).zip(&after).filter(|((l, b), a)| b != a && (only.is_empty() || l.kind == only)).take(24) {
         let (eb, ea) = (edit(b, &l.text), edit(a, &l.text));
         println!("{} {:?}: {b:?} -> {a:?}", if ea < eb { "better" } else if ea > eb { "WORSE " } else { "same  " }, l.text);

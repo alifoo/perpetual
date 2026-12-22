@@ -6,11 +6,13 @@ writing text the word lists (`words.py`) never saw.
 Five kinds of line, reported apart: `modern` (sentences left out of the lists), `notes`
 (phrases of study notes), `outside` (notes with names, acronyms and terms no list has), and two
 where a word search can only do harm: `number` (numbers, dates, times, percentages) and `madeup`
-(random letters, no word at all).
+(random letters, no word at all). Four more are drawn by people no training saw: `people` (words
+of the DIDI drawings), `unseen` (the same, only words the training left out), `signs` (each arrow, tick, Greek letter... between two words) and `formula`.
 """
 
 from __future__ import annotations
 
+import pickle
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -29,7 +31,8 @@ def lines(args: tuple[str, int]) -> list[tuple[str, str, np.ndarray]]:
 
     from features import features
     from glyphs import fonts
-    from synth import render
+    from hands import HELD_WORDS
+    from synth import SYMBOLS, by_people, render
     from train import HELD_OUT
 
     model, seed = args
@@ -41,7 +44,20 @@ def lines(args: tuple[str, int]) -> list[tuple[str, str, np.ndarray]]:
     pool = [f for f in fonts() if f.name in HELD_OUT]
     outside = (Path(__file__).parent / "outside.txt").read_text().splitlines()
     held = {k: (HELD / f"held-{k}.txt").read_text().splitlines() for k in ("pt", "en")}
+    read = lambda f: net.run(None, {"features": f[None].astype(np.float32)})[0][0].astype(np.float32)
     out = []
+    for i, c in enumerate(SYMBOLS * 8):
+        if i % WORKERS == seed:
+            a, b = (corpus._span(corpus.r.choice(held["pt"]).split(), 1, 1) for _ in range(2))
+            text = f"{a} {c} {b}"
+            out.append(("signs", text, read(features(by_people(text, rng, HELD_OUT, split="test")))))
+    for i in range(40):
+        text = corpus._formula()[:32]
+        out.append(("formula", text, read(features(by_people(text, rng, HELD_OUT, split="test")))))
+    words = [w for w in pickle.loads((HELD.parent / "didi" / "words.pkl").read_bytes()) if w[0] == "test"]
+    for kind, some in (("people", [w for w in words if w[2] not in HELD_WORDS]), ("unseen", [w for w in words if w[2] in HELD_WORDS])):
+        for i in np.random.default_rng(7).choice(len(some), min(1000, len(some)), replace=False)[seed::WORKERS]:
+            out.append((kind, some[i][2], read(features(some[i][3]))))
     for i in range(PER_WORKER):
         kind = ("modern", "outside", "notes", "number", "modern", "outside", "modern", "madeup")[i % 8]
         if kind == "modern":
@@ -60,9 +76,7 @@ def lines(args: tuple[str, int]) -> list[tuple[str, str, np.ndarray]]:
                 if any(c.isdigit() for c in w) == (kind == "number"):
                     tokens.append(w)
             text = " ".join(tokens)
-        f = features(render(text, rng, font=pool[(seed * PER_WORKER + i) % len(pool)]))
-        lp = net.run(None, {"features": f[None].astype(np.float32)})[0][0]
-        out.append((kind, text, lp.astype(np.float32)))
+        out.append((kind, text, read(features(render(text, rng, font=pool[(seed * PER_WORKER + i) % len(pool)])))))
     return out
 
 
