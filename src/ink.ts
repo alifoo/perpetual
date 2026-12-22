@@ -408,6 +408,8 @@ export function createInkPage(rel: string, host: InkHost): { el: HTMLElement; de
   surface.className = "ink-surface";
   const canvas = document.createElement("canvas");
   canvas.className = "ink-canvas";
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", "Handwriting page");
   surface.append(canvas);
   el.append(bar, surface);
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;

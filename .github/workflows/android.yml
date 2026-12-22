@@ -83,6 +83,7 @@ jobs:
   tablet:
     needs: apk
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -100,7 +101,9 @@ jobs:
           arch: x86_64
           profile: pixel_tablet
           disable-animations: true
-          script: .github/check-android.sh perpetual-x86_64.apk
+          cores: 4
+          ram-size: 4096M
+          script: python3 .github/check-android.py perpetual-x86_64.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
